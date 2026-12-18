@@ -323,6 +323,11 @@ def _evidence_problem(row: dict, require_human_review: bool) -> str | None:
     return None
 
 
+def evidence_problem(row: dict, require_human_review: bool = False) -> str | None:
+    """Why a row's own evidence can't be relied on (state, extraction, flags, review), or None when it can."""
+    return _evidence_problem(row, require_human_review)
+
+
 def _row_verdict(row: dict, wanted: frozenset[str], ctx: ClaimContext, require_human_review: bool) -> RowVerdict:
     rid, cite = row["circular_id"], f"{row['source_id']}, {row['locator']}"
 

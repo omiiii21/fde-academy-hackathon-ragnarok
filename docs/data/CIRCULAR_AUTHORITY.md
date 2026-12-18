@@ -89,6 +89,8 @@ A synthetic collision claim, no add-ons, repair basis, loss city Pune, with loss
 4. **Order dependence:** #2 returns at the first relevant chunk, so a trusted row listed before an untrusted one gives `applies` instead of `unverified`. Payouts are unaffected (both lead to `not_found`); other handbooks would be. Scan all rows and let `unverified` win.
 5. **Withdrawn state:** keep `state: published` with `valid_to` for withdrawn circulars (finding 3); #2 skips `state: withdrawn` outright.
 
+**Wired for one payout slice:** [PAYOUT_GATE.md](PAYOUT_GATE.md) uses this manifest as is. `exceptions_indexed` stays `False`; points 2 to 5 are met by calling `check_circulars` once per row, and bulletins have their own reviewed register.
+
 ## Exact checks
 
 ```sh

@@ -150,10 +150,16 @@ class PayoutBreakdown:
     compulsory_deductible: int
     voluntary_deductible: int
     payable: int  # rupees, rounded once at the end
+    unrounded: Decimal = Decimal(0)  # the C8 result before rounding and the zero floor
 
     @property
     def gross_repair_cost(self) -> int:
         return sum(line.part_cost + line.labour for line in self.lines)
+
+    @property
+    def half_rupee_tie(self) -> bool:
+        """C8 says 'rounded to the nearest rupee' but not which way an exact half goes."""
+        return self.unrounded > 0 and self.unrounded % 1 == Decimal("0.5")
 
 
 def compute_repair_payout(
@@ -181,7 +187,7 @@ def compute_repair_payout(
     labour_total = sum(ln.labour for ln in lines)
     raw = parts + Decimal(labour_total) - Decimal(compulsory_deductible) - Decimal(voluntary_deductible)
     payable = max(int(raw.quantize(Decimal(1), rounding=ROUND_HALF_UP)), 0)
-    return PayoutBreakdown(tuple(lines), parts, labour_total, compulsory_deductible, voluntary_deductible, payable)
+    return PayoutBreakdown(tuple(lines), parts, labour_total, compulsory_deductible, voluntary_deductible, payable, raw)
 
 
 def format_inr(amount: int | Decimal) -> str:

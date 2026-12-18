@@ -54,6 +54,18 @@ def test_rounding_once_half_up_and_never_negative():
     assert r.payable == 0
 
 
+def test_exact_half_rupee_is_flagged_as_a_tie():
+    dep, _ = schedules("v4")
+    metal = [{"item_id": 1, "material": "metal", "action": "replace", "part_cost": 18002, "labour_cost": 0}]
+    r = compute_repair_payout(metal, depreciation=dep, vehicle_age_months=43, compulsory_deductible=0, voluntary_deductible=0)
+    assert r.unrounded == Decimal("13501.50") and r.half_rupee_tie  # 25% off 18,002
+    one = [{"item_id": 1, "material": "plastic", "action": "replace", "part_cost": 1001, "labour_cost": 0}]
+    r = compute_repair_payout(one, depreciation=dep, vehicle_age_months=10, compulsory_deductible=0, voluntary_deductible=0)
+    assert not r.half_rupee_tie
+    r = compute_repair_payout(metal, depreciation=dep, vehicle_age_months=43, compulsory_deductible=20000, voluntary_deductible=0)
+    assert r.payable == 0 and not r.half_rupee_tie  # below zero: the floor decides, not the tie
+
+
 @pytest.mark.parametrize("item", [
     {"item_id": 9, "material": "consumable", "category": "consumable", "action": "replace", "part_cost": 100, "labour_cost": 0},
     {"item_id": 9, "material": "unobtainium", "action": "replace", "part_cost": 100, "labour_cost": 0},

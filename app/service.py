@@ -31,6 +31,7 @@ from handbooks.base import (
 )
 from handbooks.registry import handbook_for
 from inference import Completion, InferenceAdapter, InferenceConfig, InferenceError
+from payout_gate import PayoutAuthority, load_payout_authority
 from planner import PAYLOAD_KEYS, ModelPlanner, RulesPlanner
 from routeplan import PlanInvalid, RoutePlan, check_ids_grounded
 
@@ -107,6 +108,7 @@ class AskService:
     model_mode: Literal["off", "fallback", "always"] = "off"
     memory: ConversationMemory = field(default_factory=ConversationMemory)
     request_budget_s: float = 50.0
+    payout_authority: PayoutAuthority | None = None  # scoped payout gate; None keeps the fail-closed default
 
     def ask(self, req: AskRequest) -> AskResponse:
         return self.ask_traced(req)[0]
@@ -156,7 +158,7 @@ class AskService:
         reader = ScopedReader(self.db, caller, self.as_of)
         ledger = EvidenceLedger()
         deadline = min(started + self.request_budget_s, time.monotonic() + handbook.spec.budget_s)
-        ctx = WorkerContext(caller, reader, self.evidence, ledger, self.as_of, deadline)
+        ctx = WorkerContext(caller, reader, self.evidence, ledger, self.as_of, deadline, self.payout_authority)
         try:
             result = handbook.run(ctx, plan)
         except BudgetExceeded:
@@ -212,7 +214,10 @@ def build_service(data_dir: str | Path, env: Mapping[str, str] | None = None) ->
         db=ReadOnlyDB(data / "database" / "lanesure_claims.db"),
         evidence=load_interim_store(data / "documents"),
         as_of=date.fromisoformat(env.get("ASK_AS_OF", DEFAULT_AS_OF.isoformat())),
+        payout_authority=load_payout_authority(data / "documents"),
     )
+    if service.payout_authority.problems:  # counts only: problems name document files, never claim data
+        log.warning(json.dumps({"payout_gate": "unverified", "problems": len(service.payout_authority.problems)}))
     alias = env.get("ASK_MODEL_PLANNER", "off")
     config = InferenceConfig.from_env(env)
     if alias in ("glm", "minimax") and config.allow_remote and alias in config.models:

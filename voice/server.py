@@ -1,6 +1,7 @@
-"""Optional voice adapter for the LaneSure claims desk: a small local page plus a pass-through to /ask.
+"""The LaneSure claims desk demo page: a small local page plus a pass-through to /ask.
 
-The voice page (voice/static) runs speech-to-text and text-to-speech on the device. This server only
+The page (voice/static) is the claims desk front end: one ask entry (typed, or optional on-device push-to-talk),
+one outcome, and the evidence /ask returned. Speech-to-text and text-to-speech run on the device. This server only
   * serves that page, with a strict Content-Security-Policy so it can talk to nothing but this server, and
   * forwards each finalized question to the claims desk's existing read-only POST /ask, unchanged.
 
@@ -9,9 +10,10 @@ It forwards exactly the /ask request fields (question, user, conversation_id), c
 nothing and logs no question text. The /ask URL must be on this machine (loopback), and the server itself
 listens on loopback only: it is a demo adapter, not a deployment.
 
-Run (from the repository folder), with the claims desk already serving http://127.0.0.1:8000/ask:
+Run (from the repository folder):
        pip install -r app/requirements.txt
-       python voice/server.py                 serves http://127.0.0.1:8010
+       python voice/demo.py                   synthetic /ask plus this page, both on loopback (rehearsal default)
+       python voice/server.py                 this page only, in front of a /ask already on http://127.0.0.1:8000/ask
        python voice/server.py --ask-url http://127.0.0.1:8000/ask --port 8010
 Test:  pip install -r voice/requirements-dev.txt && python -m pytest voice/tests
        node --test "voice/tests/*.test.mjs"
@@ -30,7 +32,7 @@ from typing import Any, Callable
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StrictStr
 
@@ -42,6 +44,10 @@ MAX_QUESTION_CHARS = 2000
 MAX_SOURCE_CHARS = 300
 MAX_REPLY_BYTES = 256 * 1024
 CONTRACT_KEYS = frozenset({"answer", "value", "sources", "refused"})
+# What the page may say about the data behind /ask. "synthetic" is set only by voice/demo.py, which builds the
+# synthetic /ask itself; any other /ask is "unspecified", because this adapter cannot see what it serves.
+WORLDS = frozenset({"synthetic", "unspecified"})
+WORLD_META = '<meta name="ask-world" content="unspecified">'
 
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
@@ -159,7 +165,18 @@ class HttpAskClient:
 
 # --- the app ----------------------------------------------------------------------------------------------
 
-def create_voice_app(ask_upstream: Callable[[dict], Any]) -> FastAPI:
+def render_index(world: str = "unspecified") -> str:
+    """The page, with the data label filled in. Only a fixed value is ever written into the markup."""
+    if world not in WORLDS:
+        raise ValueError(f"world must be one of {sorted(WORLDS)}")
+    html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    if WORLD_META not in html:
+        raise RuntimeError("index.html is missing the ask-world meta tag")
+    return html.replace(WORLD_META, f'<meta name="ask-world" content="{world}">', 1)
+
+
+def create_voice_app(ask_upstream: Callable[[dict], Any], world: str = "unspecified") -> FastAPI:
+    render_index(world)  # fail at start-up, not on the first page load
     app = FastAPI(title="LaneSure claims desk: voice adapter", docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware("http")
@@ -170,8 +187,8 @@ def create_voice_app(ask_upstream: Callable[[dict], Any]) -> FastAPI:
         return response
 
     @app.get("/", include_in_schema=False)
-    def index() -> FileResponse:
-        return FileResponse(STATIC_DIR / "index.html", media_type="text/html")
+    def index() -> HTMLResponse:
+        return HTMLResponse(render_index(world))
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
@@ -198,7 +215,7 @@ def create_voice_app(ask_upstream: Callable[[dict], Any]) -> FastAPI:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Serve the optional voice page and pass questions to a local /ask.")
+    parser = argparse.ArgumentParser(description="Serve the claims desk page and pass questions to a local /ask.")
     parser.add_argument("--ask-url", default=os.environ.get("VOICE_ASK_URL", DEFAULT_ASK_URL),
                         help="the claims desk's POST /ask on this machine (default %(default)s)")
     parser.add_argument("--host", default="127.0.0.1", help="loopback address to listen on (default %(default)s)")
@@ -213,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
     import uvicorn
 
-    print(f"Voice adapter: open http://{args.host}:{args.port}/  (questions go to {client.url})")
+    print(f"Claims desk page: open http://{args.host}:{args.port}/  (questions go to {client.url})")
     uvicorn.run(create_voice_app(client), host=args.host, port=args.port, access_log=False, log_level="warning")
     return 0
 

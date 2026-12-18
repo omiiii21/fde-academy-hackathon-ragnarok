@@ -170,6 +170,16 @@ def siu_recommendation(ctx, no, rejection_question):
                         reason="siu_recommendation")
 
 
+def _corrected_odometer(text, initials):
+    # The visual review confirms the crossed-out original and initials. Read the adjacent
+    # replacement from this image. Multiple candidate readings are ambiguous.
+    line = text.partition("Odometer")[2].partition("Damage")[0]
+    matches = re.findall(r"(?<![\d,])([1-9]\d?(?:,\s*\d{2})*,\s*\d{3})\s+"
+                         + re.escape(initials) + r"\b", line, re.I)
+    _require(len(matches) == 1)
+    return re.sub(r"\s+", "", matches[0])
+
+
 def field_note(ctx, claim, referral):
     _require(not ctx.caller.is_customer)
     no = claim["claim_no"]
@@ -181,8 +191,7 @@ def field_note(ctx, claim, referral):
     review = _review(data, "field_note")
     text = _ocr(data)
     _require(no in text and sid in text)
-    reading = review["corrected_reading"]
-    _require(reading in text.partition("Odometer")[2].partition("Damage")[0].replace(" ", ""))
+    reading = _corrected_odometer(text, review["correction_initials"])
     km = int(reading.replace(",", ""))
     correction = ctx.clause("claims_manual", "section 4.8")
     _require("initialled" in correction.text)

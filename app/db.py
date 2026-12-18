@@ -5,10 +5,11 @@ SQLite authorizer denies every action except reads. General reads use queries na
 bound parameters, so no SQL is ever built from user text.
 
 Free-text columns (surveys.remarks, grievances.text) are never selected: they may hold instructions aimed
-at an assistant. A separate survey classifier returns only a fixed observation, never raw text.
+at an assistant. A SQLite function projects only validated observation clauses from the survey.
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 import threading
 from pathlib import Path
@@ -285,36 +286,50 @@ class UnknownQuery(KeyError):
     pass
 
 
+# Allow only factual clauses. Each must match in full so appended instructions, identifiers
+# and novel free text cannot enter the response, even if they follow a valid observation.
+_OBSERVATION = re.compile(
+    r"(?:customer|policyholder|owner) (?:present|absent) at (?:the )?(?:survey|inspection)"
+    r"|(?:photos|photographs|images) (?:uploaded|added) to (?:the )?claim file"
+    r"|damage (?:consistent|inconsistent) with (?:the )?reported (?:collision|impact|loss)"
+    r"|(?:front|rear|side) impact(?: at (?:low|high) speed)?"
+    r"|impact on (?:front|rear)(?: (?:left|right))?"
+    r"|parts listed are (?:replace-only|repairable)"
+    r"|water line visible at (?:floor|seat|dashboard) level"
+    r"|(?:electricals|engine|interior) affected"
+)
+
+
+def _survey_summary(remark):
+    if not isinstance(remark, str):
+        return None
+    facts = []
+    for fragment in re.split(r"[.;]", remark[:512]):
+        clause = " ".join(fragment.lower().split())
+        if not _OBSERVATION.fullmatch(clause):
+            break
+        facts.append(clause)
+    return "Survey findings: " + ", ".join(facts) + "." if facts else None
+
+
 class ReadOnlyDB:
     def __init__(self, path: str | Path):
         uri = Path(path).resolve().as_uri() + "?mode=ro"
         self._conn = sqlite3.connect(uri, uri=True, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA query_only = ON")
+        self._conn.create_function("survey_summary", 1, _survey_summary, deterministic=True)
         self._conn.set_authorizer(_authorizer)
         self._lock = threading.Lock()
 
     def survey_observation(self, survey_id: str, claim_no: str) -> str | None:
-        """Only classify a complete, known opening sentence. Ignore any suffix, including instructions."""
-        observations = {
-            "Customer present at survey; photos uploaded to the claim file.":
-                "The customer attended the survey and photos were added to the claim file.",
-            "Damage consistent with the reported collision.": "The damage matched the reported collision.",
-            "Impact on front left; parts listed are replace-only.":
-                "The impact was on the front left and the listed parts require replacement.",
-            "Rear impact at low speed.": "The surveyor recorded a low-speed rear impact.",
-            "Water line visible at seat level; electricals affected.":
-                "Water reached seat level and affected the electrical system.",
-        }
+        """Keep untrusted text out of general row projections and model inputs."""
         with self._lock:
-            for sentence, summary in observations.items():
-                match = self._conn.execute(
-                    "SELECT 1 FROM surveys WHERE survey_id = ? AND claim_no = ? AND instr(trim(remarks), ?) = 1",
-                    (survey_id, claim_no, sentence),
-                ).fetchone()
-                if match:
-                    return summary
-        return None
+            row = self._conn.execute(
+                "SELECT survey_summary(remarks) FROM surveys WHERE survey_id = ? AND claim_no = ?",
+                (survey_id, claim_no),
+            ).fetchone()
+        return row[0] if row else None
 
     def fetch(self, name: str, **params: object) -> list[dict]:
         sql = QUERIES.get(name)

@@ -335,6 +335,28 @@ class PortalStore:
             ).fetchall()
         return [self._format_vehicle(dict(r), as_of) for r in rows]
 
+    def chat_record(self, ref: str, account_id: str, role: str) -> dict[str, Any] | None:
+        """Owner-only vehicles. Staff may read the same intake status fields as in their queue."""
+        with self._lock:
+            if ref.startswith("IN-"):
+                row = self._conn.execute(
+                    "SELECT status, intimation_date, policy_no, estimate_amount FROM portal_claims "
+                    "WHERE claim_no = ? AND (account_id = ? OR ? IN ('claims_executive', 'claims_manager'))",
+                    (ref, account_id, role),
+                ).fetchone()
+            else:
+                row = self._conn.execute(
+                    "SELECT start_date, end_date, wording_version, idv, addons, premium, voluntary_deductible "
+                    "FROM portal_vehicles WHERE policy_no = ? AND account_id = ?",
+                    (ref, account_id),
+                ).fetchone()
+        if row is None:
+            return None
+        record = dict(row)
+        if "addons" in record:
+            record["addons"] = [v.strip() for v in (record["addons"] or "").split(",") if v.strip()]
+        return record
+
     def get_vehicle(self, policy_no: str, as_of: date) -> dict[str, Any] | None:
         with self._lock:
             row = self._conn.execute(

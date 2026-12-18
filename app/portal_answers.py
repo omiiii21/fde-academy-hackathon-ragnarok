@@ -109,8 +109,8 @@ def portal_lookup(svc, store, profile, req):
         return finish("refused", "Please ask about a single portal record using its full ID.")
     ref, = refs
     is_claim = ref.startswith("IN-")
-    row = store.get_claim(ref) if is_claim else store.get_vehicle(ref, svc.as_of)
-    if row is None or (profile["role"] == "customer" and row["account_id"] != profile["id"]):
+    row = store.chat_record(ref, profile["id"], profile["role"])
+    if row is None:
         return finish("refused", REFUSAL_OTHERS)
     trace.intent = "claim_status" if is_claim else "policy_coverage"
     trace.topic = "survey_status" if is_claim and "survey" in question else trace.intent

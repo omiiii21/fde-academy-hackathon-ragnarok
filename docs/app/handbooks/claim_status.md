@@ -33,6 +33,6 @@ budget_s: 3
 
 **Claim files**
 
-- [The media register](../../../app/data_pipeline/authority/media.review.json) identifies reviewed originals by SHA-256. Tesseract reads the signed letter, the corrected and initialled odometer line, and the chat image locally. A changed original needs new review. The desk masks both ID and phone digits in letter answers.
+- [The media register](../../../app/data_pipeline/authority/media.review.json) identifies reviewed originals by SHA-256. Tesseract reads the signed letter, the corrected and initialled odometer line, and the chat image locally. The initialled odometer value comes from OCR. A changed original needs new review. The desk masks both ID and phone digits in letter answers.
 - Workbook reads follow the formula cell for the requested operation and garage tier into the multiplier sheet. Only the expected ROUND formula is accepted. The superseded sheet and cached values are ignored.
-- SQLite matches known observations at the start of a survey remark and returns a match flag only. No raw remark or grievance narrative reaches the answer. A rejection reason is shown only if it is short plain text.
+- A SQLite function extracts complete observation clauses from survey remarks and stops at the first unknown clause. No raw remark or grievance narrative reaches the answer. A rejection reason is shown only if it is short plain text.

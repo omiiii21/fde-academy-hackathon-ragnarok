@@ -436,3 +436,11 @@ def test_chat_scopes_new_claims_and_vehicles_to_portal_account(client, prefill):
         denied = ask(f"Status of {ref}?")
         assert denied["refused"] and denied["value"] is None and not denied["sources"]
         assert ref not in denied["answer"]
+
+    # Staff can inspect their intake queue, but cannot query another account's standalone vehicle.
+    for staff_id in ("ST-901", "ST-902"):
+        client.post("/api/portal/logout")
+        assert client.post("/api/portal/login", json={"identifier": staff_id}).status_code == 200
+        assert ask(f"Status of {intake}?")["value"] == "intimated"
+        denied = ask(f"What is the IDV of {policy}?")
+        assert denied["refused"] and denied["value"] is None and not denied["sources"]

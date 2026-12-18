@@ -179,7 +179,10 @@ class ScopedReader:
         if not self.caller.is_customer or not re.fullmatch(r"\d{10}", phone):
             return None
         identity = self.db.fetch_one("delegate_identity", customer_id=self.caller.id)
-        if not identity or identity["full_name"] != delegate or re.sub(r"\D", "", identity["phone"])[-10:] != phone:
+        if not identity or identity["full_name"] != delegate:
+            return None
+        registered = re.sub(r"\D", "", identity["phone"] or "")
+        if registered not in (phone, "91" + phone):
             return None
         row = self.db.fetch_one("authorised_status", claim_no=no, policy_no=policy, owner=owner,
                                 as_of=self.as_of.isoformat())

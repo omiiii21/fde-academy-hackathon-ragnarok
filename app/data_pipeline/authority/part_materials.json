@@ -1,0 +1,43 @@
+{
+  "register": "part_material_groups",
+  "register_version": 1,
+  "about": "Material group for each part name used in claim_items, transcribed from the manual's Annexure E, which restates Surveyor Guidelines S1. The group decides the Schedule A depreciation rate (S1, manual 4.3), and bulletins from March to November 2026 report spoilers recorded under the wrong group. Metadata only: no document text.",
+  "sources": [
+    {"source_id": "16_Motor_Claims_Manual_2026.pdf", "relpath": "16_Motor_Claims_Manual_2026.pdf",
+     "checksum": "1ff59f2b4bdf0707667b434a59f96c80826971d1f37f58f4ab429f31bb4629da",
+     "locator": "Annexure E", "use": "part-by-part table, column 'Material group (Surveyor Guidelines)'", "effective_from": "2026-04-01"},
+    {"source_id": "05_Surveyor_Guidelines.pdf", "relpath": "05_Surveyor_Guidelines.pdf",
+     "checksum": "929c412d783fcf7385a6e301436da940a7f7955af9c0bc0ca4553407cf34c7e7",
+     "locator": "S1", "use": "the governing guideline; every Annexure E row agrees with its groups", "effective_from": "2026-08-01"}
+  ],
+  "date_basis": "survey_date",
+  "valid_from": "2026-08-01",
+  "valid_from_basis": "S1 is guideline version 5, issued 1 August 2026. Earlier versions are not in the data room, so a claim first surveyed before that date is not checked against it and fails closed.",
+  "groups": {
+    "Front bumper": "plastic",
+    "Rear bumper": "plastic",
+    "Grille": "plastic",
+    "Headlamp assembly": "plastic",
+    "Tail lamp": "plastic",
+    "Fog lamp": "plastic",
+    "Outside rear-view mirror": "plastic",
+    "Bonnet": "metal",
+    "Front door": "metal",
+    "Rear door": "metal",
+    "Fender": "metal",
+    "Radiator": "metal",
+    "Body shell": "metal",
+    "Engine long block": "metal",
+    "Engine control unit": "metal",
+    "Rear spoiler": "fibreglass",
+    "Windshield": "glass",
+    "Tyre": "tyre",
+    "Battery": "battery",
+    "Wiring harness": "rubber",
+    "Floor carpet": "rubber",
+    "Engine oil and coolant": "consumable",
+    "Nuts, clips and fasteners": "consumable"
+  },
+  "reviewer_status": "agent_checked",
+  "reviewer": null
+}

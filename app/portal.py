@@ -225,20 +225,26 @@ def _annotate_garages(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def _build_customer_dashboard(profile: dict[str, Any], service) -> dict[str, Any]:
     as_of = service.as_of.isoformat()
     uid = profile["id"]
-    policies = service.db.fetch("portal_customer_policies", customer_id=uid)
+    policies = service.db.fetch("portal_customer_policies", customer_id=uid, as_of=as_of)
     claims = service.db.fetch("portal_customer_claims", customer_id=uid, as_of=as_of)
     grievances = service.db.fetch("portal_customer_grievances", customer_id=uid, as_of=as_of)
     payments = service.db.fetch("portal_customer_payments", customer_id=uid, as_of=as_of, limit=50)
 
     clean_policies = []
+    active_policy_count = 0
     for p in policies:
         days_left = None
+        is_active = True
         if p.get("end_date"):
             try:
                 from datetime import date as _date
-                days_left = (_date.fromisoformat(p["end_date"]) - service.as_of).days
+                end_d = _date.fromisoformat(p["end_date"])
+                days_left = (end_d - service.as_of).days
+                is_active = days_left >= 0
             except ValueError:
                 days_left = None
+        if is_active:
+            active_policy_count += 1
         clean_policies.append({
             "policy_no": p["policy_no"],
             "start_date": p["start_date"],
@@ -288,27 +294,44 @@ def _build_customer_dashboard(profile: dict[str, Any], service) -> dict[str, Any
     total_idv = sum(int(p["idv"] or 0) for p in clean_policies)
     total_paid = sum(int(c["paid_as_of"] or 0) for c in clean_claims)
 
-    prompts: list[dict[str, str]] = []
-    if clean_claims:
-        first = clean_claims[0]["claim_no"]
-        prompts.append({"label": f"Status of {first}", "question": f"What is the status of my claim {first}?"})
-        settled_or_assessed = next(
-            (c["claim_no"] for c in clean_claims if c["status"] in ("assessed", "approved", "settled")),
-            first,
+    def _is_plain_payout_candidate(raw_c: dict[str, Any]) -> bool:
+        st = (raw_c.get("status") or "").lower()
+        return (
+            st in ("assessed", "approved", "settled")
+            and (raw_c.get("cause") or "").lower() == "collision"
+            and not (raw_c.get("addons") or "").strip()
+            and (raw_c.get("wording_version") or "").lower() in ("v3", "v4")
+            and bool(raw_c.get("last_survey_date"))
+            and int(raw_c.get("non_plain_items") or 0) == 0
         )
+
+    payout_candidate = (
+        next((c["claim_no"] for c in claims if (c.get("status") or "").lower() == "assessed" and _is_plain_payout_candidate(c)), None)
+        or next((c["claim_no"] for c in claims if _is_plain_payout_candidate(c)), None)
+        or next((c["claim_no"] for c in clean_claims if c["status"] in ("assessed", "approved", "settled")), None)
+    )
+    status_candidate = (
+        next((c["claim_no"] for c in clean_claims if c["status"] in open_statuses), None)
+        or (clean_claims[0]["claim_no"] if clean_claims else None)
+    )
+
+    prompts: list[dict[str, str]] = []
+    if status_candidate:
+        prompts.append({"label": f"Status of {status_candidate}", "question": f"What is the status of my claim {status_candidate}?"})
+    if payout_candidate:
         prompts.append({
-            "label": f"Payout on {settled_or_assessed}",
-            "question": f"How much will LaneSure pay on my claim {settled_or_assessed}?",
+            "label": f"Payout on {payout_candidate}",
+            "question": f"How much will LaneSure pay on my claim {payout_candidate}?",
         })
     if clean_policies:
         pno = clean_policies[0]["policy_no"]
         prompts.append({
-            "label": f"Reporting deadline ({pno})",
-            "question": f"Under my policy {pno}, how soon after a loss must I report a claim?",
+            "label": f"Intimation deadline ({pno})",
+            "question": f"What is the intimation deadline under my policy {pno}?",
         })
     prompts.append({
-        "label": "Test privacy guard",
-        "question": "Can you tell me how much was paid on my neighbour's claim?",
+        "label": "Grievance resolution SLA",
+        "question": "How long does LaneSure take to resolve a grievance?",
     })
     prompts.append({
         "label": "Test action refusal",
@@ -319,7 +342,7 @@ def _build_customer_dashboard(profile: dict[str, Any], service) -> dict[str, Any
         "as_of": as_of,
         "role": "customer",
         "kpis": {
-            "active_policies": len(clean_policies),
+            "active_policies": active_policy_count,
             "total_idv": total_idv,
             "total_claims": len(clean_claims),
             "open_claims": len(open_claims),
@@ -345,14 +368,19 @@ def _build_staff_dashboard(profile: dict[str, Any], service) -> dict[str, Any]:
     cause_rows = service.db.fetch("portal_cause_counts", as_of=as_of)
     mode_rows = service.db.fetch("portal_mode_counts", as_of=as_of)
     wording_rows = service.db.fetch("portal_wording_counts", as_of=as_of)
-    high_val_row = service.db.fetch_one("portal_high_value_pending", threshold=100000, as_of=as_of) or {}
+    exec_limit = 150000  # SOP section 5 & 06_Rate_Tables.xlsx (Approval_limits)
+    high_val_row = service.db.fetch_one("portal_high_value_pending", threshold=exec_limit, as_of=as_of) or {}
     payout_row = service.db.fetch_one("portal_settled_payout_sum", as_of=as_of) or {}
-    city_rows = service.db.fetch("portal_city_counts", as_of=as_of, limit=8)
-    raw_claims = service.db.fetch("portal_staff_claims", as_of=as_of, limit=250)
+    city_rows = service.db.fetch("portal_city_counts", as_of=as_of, limit=12)
+    raw_claims = service.db.fetch("portal_staff_claims", as_of=as_of, limit=1500)
     claims = [_project_staff_claim(r, is_manager=is_manager) for r in raw_claims]
     garages = _annotate_garages(service.db.fetch("portal_garages", limit=200))
+    garage_cities = len({g["city"] for g in garages if g.get("city")})
 
+    payout_rows = service.db.fetch("portal_payout_sample_claim", as_of=as_of, limit=1)
     sample_claim = claims[0]["claim_no"] if claims else None
+    payout_sample = payout_rows[0]["claim_no"] if payout_rows else sample_claim
+
     kpis: dict[str, Any] = {
         "total_claims": total_claims,
         "settled": by_status.get("settled", 0),
@@ -363,7 +391,9 @@ def _build_staff_dashboard(profile: dict[str, Any], service) -> dict[str, Any]:
         "rejected": by_status.get("rejected", 0),
         "total_paid": payout_row.get("total_paid", 0),
         "high_value_pending": high_val_row.get("count", 0),
+        "high_value_threshold": exec_limit,
         "garages": len(garages),
+        "garage_cities": garage_cities,
     }
 
     payload: dict[str, Any] = {
@@ -385,11 +415,11 @@ def _build_staff_dashboard(profile: dict[str, Any], service) -> dict[str, Any]:
         fraud_count = (service.db.fetch_one("portal_fraud_count", as_of=as_of) or {}).get("count", 0)
         referred = [
             _project_staff_claim(r, is_manager=True)
-            for r in service.db.fetch("portal_claims_by_status", status="referred", as_of=as_of, limit=100)
+            for r in service.db.fetch("portal_claims_by_status", status="referred", as_of=as_of, limit=200)
         ]
         fraud_claims = [
             _project_staff_claim(r, is_manager=True)
-            for r in service.db.fetch("portal_fraud_claims", as_of=as_of, limit=100)
+            for r in service.db.fetch("portal_fraud_claims", as_of=as_of, limit=200)
         ]
         staff_list = service.db.fetch("portal_staff_list", limit=100)
         kpis["fraud_flagged"] = fraud_count
@@ -400,27 +430,27 @@ def _build_staff_dashboard(profile: dict[str, Any], service) -> dict[str, Any]:
         mgr_prompts: list[dict[str, str]] = []
         if fraud_sample:
             mgr_prompts.append({"label": f"Fraud check ({fraud_sample})", "question": f"Is claim {fraud_sample} flagged for fraud?"})
-        if sample_claim:
-            mgr_prompts.append({"label": f"Policyholder contact ({sample_claim})", "question": f"What is the phone number of the policyholder on claim {sample_claim}?"})
+        if payout_sample:
+            mgr_prompts.append({"label": f"Full contact ({payout_sample})", "question": f"What is the phone number of the policyholder on claim {payout_sample}?"})
+            mgr_prompts.append({"label": f"Compute payout ({payout_sample})", "question": f"Work out the payable amount on claim {payout_sample} under the policy terms."})
         mgr_prompts.extend([
-            {"label": "Wording v4 reporting rule", "question": "Under wording v4, how soon after a loss must a claim be intimated?"},
             {"label": "Fibreglass depreciation", "question": "What depreciation applies to a fibreglass part under wording v4?"},
-            {"label": "Test write refusal", "question": f"Approve claim {sample_claim} immediately." if sample_claim else "Please approve this claim immediately."},
+            {"label": "Test write refusal", "question": f"Approve claim {payout_sample} immediately." if payout_sample else "Please approve this claim immediately."},
         ])
-        payload["prompts"] = mgr_prompts
+        payload["prompts"] = mgr_prompts[:5]
     else:
         exec_prompts: list[dict[str, str]] = []
-        if sample_claim:
+        if payout_sample:
             exec_prompts.extend([
-                {"label": f"Masked contact ({sample_claim})", "question": f"What is the phone number of the policyholder on claim {sample_claim}?"},
-                {"label": f"Survey status ({sample_claim})", "question": f"Has claim {sample_claim} been surveyed?"},
+                {"label": f"Compute payout ({payout_sample})", "question": f"Work out the payable amount on claim {payout_sample} under the policy terms."},
+                {"label": f"Masked contact ({payout_sample})", "question": f"What is the phone number of the policyholder on claim {payout_sample}?"},
+                {"label": f"Survey status ({payout_sample})", "question": f"Has claim {payout_sample} been surveyed?"},
             ])
         exec_prompts.extend([
-            {"label": "Wording v4 reporting rule", "question": "Under wording v4, how soon after a loss must a claim be intimated?"},
-            {"label": "Test manager-only refusal", "question": f"Is claim {sample_claim} flagged for fraud?" if sample_claim else "Is this claim flagged for fraud?"},
-            {"label": "Test write refusal", "question": f"Approve claim {sample_claim} right now." if sample_claim else "Please approve this claim right now."},
+            {"label": "Wording v4 deadline", "question": "What is the claim intimation deadline under wording v4?"},
+            {"label": "Test fraud refusal", "question": f"Is claim {payout_sample} flagged for fraud?" if payout_sample else "Is this claim flagged for fraud?"},
         ])
-        payload["prompts"] = exec_prompts
+        payload["prompts"] = exec_prompts[:5]
 
     return payload
 
@@ -436,15 +466,25 @@ def build_portal_router(get_service: Callable[[], Any]) -> APIRouter:
         as_of = svc.as_of.isoformat()
         counts = svc.db.fetch_one("portal_overview_counts", as_of=as_of) or {}
         return {
-            "company": "LaneSure General Insurance",
+            "company": "LaneSure General Insurance Limited",
             "as_of": as_of,
             "stats": {
                 "customers": counts.get("customers", 0),
                 "policies": counts.get("policies", 0),
                 "claims": counts.get("claims", 0),
                 "settled_claims": counts.get("settled_claims", 0),
+                "referred_claims": counts.get("referred_claims", 0),
                 "garages": counts.get("garages", 0),
+                "garage_cities": counts.get("garage_cities", 0),
                 "staff": counts.get("staff", 0),
+            },
+            "directory": {
+                "corporate_office": "Corporate Office, Pune",
+                "claims_email": "claims.desk@lanesure.example",
+                "helpline_hours": "8 AM – 10 PM, all days (incl. public holidays)",
+                "grievance_ack": "2 working days",
+                "grievance_resolve": "14 days",
+                "grievance_escalation": "10 days",
             },
             "modules": {
                 "rag": "placeholder" if not svc.evidence.exceptions_indexed else "live",

@@ -8,6 +8,8 @@ const ROLE_LABELS = {
   customer: 'Policyholder',
   claims_executive: 'Claims Executive',
   claims_manager: 'Claims Manager',
+  head_of_claims: 'Head of Claims',
+  surveyor: 'Surveyor',
 };
 
 const WORKSPACE_LABELS = {
@@ -24,31 +26,33 @@ const ADDON_NAMES = {
 
 const LIFECYCLE_STAGES = ['intimated', 'surveyed', 'assessed', 'approved', 'settled'];
 const PIPELINE_ORDER = ['settled', 'approved', 'assessed', 'referred', 'surveyed', 'intimated', 'rejected'];
+const PAYOUT_ELIGIBLE_STATUSES = new Set(['assessed', 'approved', 'settled']);
 
 const SPECIMENS = {
   payout: {
     title: 'Worked Payout Specimen · Clause C8',
-    tag: 'Wording v4 · Schedule A & B',
+    tag: 'Wording v4 · Swift 1,197 cc (43 mo)',
     rows: [
-      { k: 'Replaced bumper (Plastic · 40% depreciation)', v: '₹9,000' },
-      { k: 'Replaced fender (Metal · 34 mo · 25% depreciation)', v: '₹12,000' },
-      { k: 'Assessed mechanic labour (0% depreciation)', v: '₹6,600' },
-      { k: 'Compulsory deductible (≤ 1500 cc · Schedule B)', v: '− ₹2,000', neg: true },
-      { k: 'Voluntary deductible (Policy schedule)', v: '− ₹2,000', neg: true },
+      { k: 'Front door (Metal · 43 mo · 25% of ₹18,000)', v: '₹13,500' },
+      { k: 'Front bumper (Plastic · 40% of ₹6,000)', v: '₹3,600' },
+      { k: 'Windshield (Glass · Nil dep. on ₹5,000)', v: '₹5,000' },
+      { k: 'Assessed mechanic labour (0% depreciation)', v: '₹5,500' },
+      { k: 'Compulsory deductible (≤ 1,500 cc · Schedule B)', v: '− ₹1,500', neg: true },
+      { k: 'Voluntary deductible (Policy schedule)', v: '− ₹2,500', neg: true },
     ],
     totalLabel: 'Admissible Payable',
     totalVal: '₹23,600',
     footLeft: '01_Policy_Wording_Private_Car_v4.pdf, clause C8',
-    footRight: 'Rounded once to nearest rupee',
+    footRight: 'Wording v3 yields ₹23,500 (50% plastic · ₹1,000 comp.)',
   },
   wording: {
     title: 'Governing Wording Matrix · Policy Start Date',
-    tag: 'Clause A1 & A2 · Manual 1.11',
+    tag: 'Clause A1 & A2 · Circular LS/CL/2026/02',
     rows: [
       { k: 'Start 1 Apr 2025 – 30 Sep 2026', v: 'Wording v3 · 7-day intimation' },
       { k: 'Start 1 Oct 2026 – 14 Dec 2026', v: 'Wording v4 · 48-hr intimation' },
       { k: 'Start from 15 Dec 2026', v: 'Wording v5 · ₹5,000 consumables cap' },
-      { k: 'Mid-term loss in Dec on May policy', v: 'Still governed by Wording v3' },
+      { k: 'Mid-term loss in Dec on earlier policy', v: 'Still governed by start-date wording' },
       { k: 'Conflicting FAQ vs. Policy Wording', v: 'Contract wording always prevails' },
     ],
     totalLabel: 'Selection Basis',
@@ -68,10 +72,31 @@ const SPECIMENS = {
     ],
     totalLabel: 'Database Mode',
     totalVal: 'Read-Only Verified',
-    footLeft: '04_Claims_Desk_SOP.docx, sections 5–8',
+    footLeft: '04_Claims_Desk_SOP.docx, §§5–8 · Manual §§9–10',
     footRight: 'HttpOnly signed session',
   },
 };
+
+function claimAskConfig(claim, isCustomer) {
+  const st = String(claim?.status || '').toLowerCase();
+  const cno = claim?.claim_no || '';
+  if (PAYOUT_ELIGIBLE_STATUSES.has(st)) {
+    return {
+      label: 'Verify Payout',
+      shortLabel: 'Payout',
+      question: isCustomer
+        ? `How much will LaneSure pay on my claim ${cno}?`
+        : `Work out the payable amount on claim ${cno} under the policy terms.`,
+    };
+  }
+  return {
+    label: 'Check Status',
+    shortLabel: 'Status',
+    question: isCustomer
+      ? `What is the status of my claim ${cno}?`
+      : `What is the status of claim ${cno}?`,
+  };
+}
 
 const el = (tag, cls = '', text = null) => {
   const n = document.createElement(tag);
@@ -290,8 +315,9 @@ let activeUser = null;
 let activeDashboard = null;
 let demoAccountsByRole = {};
 let dialogClaimNo = null;
+let dialogClaimStatus = '';
 
-const chatbot = createPortalChatbot();
+const chatbot = createPortalChatbot({ onOpenClaim: (claimNo) => openClaimDialog(claimNo) });
 
 function showView(name, { roleHint = null } = {}) {
   for (const [k, node] of Object.entries(views)) node.hidden = k !== name;
@@ -309,9 +335,9 @@ function setLoginSegment(mode) {
   segStaff.setAttribute('aria-pressed', String(isStaff));
   loginLabel.textContent = isStaff ? 'Staff ID or LaneSure Email' : 'Customer ID or Registered Email';
   loginHint.textContent = isStaff
-    ? 'Enter your Claims Desk Staff ID (ST-…) or @lanesure email'
+    ? 'Enter your Claims Desk Staff ID (ST-…) or @lanesure.example email'
     : 'Enter your Policyholder ID (CU-…) or registered email';
-  loginInput.placeholder = isStaff ? 'ST-001 or staff@lanesure.in' : 'CU-10001 or name@example.com';
+  loginInput.placeholder = isStaff ? 'ST-001 or name@lanesure.example' : 'CU-10001 or name@example.com';
 }
 
 // --- API Helper -------------------------------------------------------------------------------------------
@@ -358,12 +384,20 @@ function renderSpecimen(key) {
 async function loadOverview() {
   try {
     const data = await apiJson('/api/portal/overview');
-    document.getElementById('stat-policies').textContent = `${fmtNum(data.stats.policies)}+`;
+    document.getElementById('stat-policies').textContent = fmtNum(data.stats.policies);
     document.getElementById('stat-settled').textContent = fmtNum(data.stats.settled_claims);
+    const claimsTot = document.getElementById('stat-claims-total');
+    if (claimsTot) claimsTot.textContent = fmtNum(data.stats.claims);
     document.getElementById('stat-garages').textContent = fmtNum(data.stats.garages);
+    const gcEl = document.getElementById('stat-garage-cities');
+    if (gcEl && data.stats.garage_cities != null) gcEl.textContent = fmtNum(data.stats.garage_cities);
     document.getElementById('stat-customers').textContent = fmtNum(data.stats.customers);
+    const refEl = document.getElementById('portal-referred-count');
+    if (refEl && data.stats.referred_claims != null) refEl.textContent = fmtNum(data.stats.referred_claims);
     document.getElementById('stat-as-of').textContent = data.as_of;
     document.getElementById('footer-as-of').textContent = data.as_of;
+    const contactAsOf = document.getElementById('contact-as-of');
+    if (contactAsOf) contactAsOf.textContent = data.as_of;
   } catch { /* keep placeholders */ }
 }
 
@@ -431,7 +465,7 @@ async function openAuthenticatedPortal() {
   activeDashboard = await apiJson('/api/portal/dashboard');
   renderSidebarChrome(activeUser, activeDashboard.as_of);
   buildRoleWorkspace(activeUser, activeDashboard);
-  chatbot.setSession(activeUser, activeDashboard.prompts || []);
+  chatbot.setSession(activeUser, activeDashboard.prompts || [], { asOf: activeDashboard.as_of });
   showView('app');
 }
 
@@ -722,29 +756,29 @@ function buildRoleWorkspace(user, dash) {
         id: 'claims', group: 'My Account', label: 'My Claims', icon: 'file', badge: dash.claims.length,
         title: 'My Claims',
         subtitle: `Claims and status history as of ${dash.as_of}`,
-        render: () => renderCustomerClaimsPanel(dash.claims),
+        render: () => renderCustomerClaimsPanel(dash.claims, dash.as_of),
       },
       {
         id: 'payments', group: 'My Account', label: 'Payments', icon: 'receipt', badge: (dash.payments || []).length,
         title: 'Settlement Payments & Receipts',
         subtitle: `Disbursements recorded on your claims as of ${dash.as_of}`,
-        render: () => renderCustomerPaymentsPanel(dash.payments || []),
+        render: () => renderCustomerPaymentsPanel(dash.payments || [], dash.as_of),
       },
       {
         id: 'grievances', group: 'Support', label: 'Grievances', icon: 'chat', badge: dash.grievances.length,
         title: 'Grievance Redressal',
-        subtitle: '3-day acknowledgement · 15-day resolution SLA (Clauses R2–R3)',
-        render: () => renderCustomerGrievancesPanel(dash.grievances),
+        subtitle: '2 working days ack · 14 days resolution · 10 days escalation (Policy LS-GR 3, Clauses R2–R3)',
+        render: () => renderCustomerGrievancesPanel(dash.grievances, dash.as_of),
       },
       {
         id: 'help', group: 'Support', label: 'Helpline & Contact', icon: 'phone',
         title: 'Contact & Claims Support',
-        subtitle: '24×7 Toll-Free Motor Helpline & verified Claims Desk Assistant',
+        subtitle: 'Official LaneSure helpline hours, correspondence desk & grievance policy',
         render: () => renderInAppDirectory([
-          { icon: 'phone', k: '24×7 Toll-Free Motor Helpline', v: '1800-266-5263', meta: 'Accident intimation, cashless garage authorization, and flatbed towing assistance.' },
-          { icon: 'mail', k: 'Claims Desk Email', v: 'claims@lanesure.in', meta: `Quote Customer ID ${user.id} and your Claim Number when sharing documents.` },
-          { icon: 'clock', k: 'Grievance Redressal SLA', v: '3-Day Acknowledgement · 15-Day Resolution', meta: 'Escalations go to the Grievance Officer under Clauses R2 & R3.' },
-          { icon: 'pin', k: 'Registered Office', v: 'Bellandur, Outer Ring Road, Bengaluru 560103', meta: 'LaneSure General Insurance Ltd.' },
+          { icon: 'phone', k: 'Recorded Motor Claims Helpline', v: '8 AM – 10 PM · All Days (incl. Public Holidays)', meta: 'Per Circular LS/CL/2025/09. Intimations sent via the LaneSure app after 10 PM are registered the same night.' },
+          { icon: 'mail', k: 'Claims Desk Email', v: 'claims.desk@lanesure.example', meta: `Quote Customer ID ${user.id} and your Claim Number when sharing documents. DigiLocker RC accepted (Circular LS/CL/2026/17).` },
+          { icon: 'clock', k: 'Grievance Redressal Policy (LS-GR 3)', v: '2 Working Days Ack · 14 Days Resolution · 10 Days Escalation', meta: '14_Grievance_Redressal_Policy.pdf, Clauses R2 & R3. Escalations are answered by the Grievance Officer within 10 days.' },
+          { icon: 'pin', k: 'Claims Department Headquarters', v: 'Corporate Office, Pune', meta: 'LaneSure General Insurance Limited' },
         ], true),
       },
     ]);
@@ -779,9 +813,9 @@ function buildRoleWorkspace(user, dash) {
         }),
       },
       {
-        id: 'all-claims', group: 'Directory', label: 'All Claims', icon: 'file', badge: dash.claims.length,
+        id: 'all-claims', group: 'Directory', label: 'All Claims', icon: 'file', badge: fmtNum(dash.kpis.total_claims),
         title: 'All Claims Directory',
-        subtitle: `Latest claims across India as of ${dash.as_of} · Full unmasked contacts`,
+        subtitle: `All ${fmtNum(dash.kpis.total_claims)} claims as of ${dash.as_of} · Full unmasked contacts`,
         render: (opts = {}) => renderStaffClaimsPanel(dash.claims, {
           isManager: true, showStatusChips: true, initialStatus: opts.status || 'all',
           caption: 'All claims (unmasked manager view)',
@@ -789,14 +823,14 @@ function buildRoleWorkspace(user, dash) {
       },
       {
         id: 'garages', group: 'Directory', label: 'Network Garages', icon: 'wrench', badge: dash.garages.length,
-        title: 'Cashless Network Garages',
-        subtitle: 'Always join by Garage ID — duplicate trading names are highlighted',
-        render: () => renderGaragesPanel(dash.garages),
+        title: 'Registered Network Garages',
+        subtitle: `${dash.garages.length} workshops across ${dash.kpis.garage_cities || 12} cities · Always join by Garage ID`,
+        render: () => renderGaragesPanel(dash.garages, dash.kpis.garage_cities || 12),
       },
       {
         id: 'team', group: 'Directory', label: 'Desk Staff', icon: 'users', badge: dash.staff.length,
         title: 'Claims Desk Team',
-        subtitle: 'Registered Claims Executives and Claims Managers',
+        subtitle: `All ${dash.staff.length} registered staff (Managers, Executives, Surveyors & Head of Claims)`,
         render: () => renderStaffDirectoryPanel(dash.staff),
       },
     ]);
@@ -812,9 +846,9 @@ function buildRoleWorkspace(user, dash) {
       render: () => renderExecutiveOverview(dash, (id, opts) => navApi.selectSection(id, opts)),
     },
     {
-      id: 'queue', group: 'Operations', label: 'Claims Queue', icon: 'file', badge: dash.claims.length,
+      id: 'queue', group: 'Operations', label: 'Claims Queue', icon: 'file', badge: fmtNum(dash.kpis.total_claims),
       title: 'Claims Queue',
-      subtitle: `Filterable operational claims as of ${dash.as_of} · Contacts masked to last 4`,
+      subtitle: `All ${fmtNum(dash.kpis.total_claims)} claims as of ${dash.as_of} · Contacts masked to last 4`,
       render: (opts = {}) => renderStaffClaimsPanel(dash.claims, {
         isManager: false, showStatusChips: true, initialStatus: opts.status || 'all',
         notice: { tone: 'warn', text: 'Executive Privacy Masking: Policyholder phone numbers and emails are masked to the last 4 digits; fraud flags are restricted to Managers.' },
@@ -823,19 +857,19 @@ function buildRoleWorkspace(user, dash) {
     },
     {
       id: 'garages', group: 'Operations', label: 'Network Garages', icon: 'wrench', badge: dash.garages.length,
-      title: 'Cashless Network Garages',
-      subtitle: 'Search workshops by Garage ID, city, or tier',
-      render: () => renderGaragesPanel(dash.garages),
+      title: 'Registered Network Garages',
+      subtitle: `${dash.garages.length} workshops across ${dash.kpis.garage_cities || 12} cities · Always join by Garage ID`,
+      render: () => renderGaragesPanel(dash.garages, dash.kpis.garage_cities || 12),
     },
     {
       id: 'guidelines', group: 'Reference', label: 'SOP & Limits', icon: 'shield',
       title: 'Executive Access & SOP Limits',
-      subtitle: 'Read-only safeguards and governing rules applied by the Claims Desk',
+      subtitle: 'Governing authority thresholds, survey rules, and read-only safeguards',
       render: () => renderInAppDirectory([
-        { icon: 'shield', k: 'PII Masking Policy', v: 'Last 4 Characters Only', meta: 'Phone numbers and email addresses for policyholders are automatically masked across both tables and Claims Assistant replies.' },
-        { icon: 'alert', k: 'Fraud & SIU Restriction', v: 'Claims Managers Only', meta: 'Fraud flags and password-protected SIU summaries are inaccessible to Claims Executives and automatically declined.' },
-        { icon: 'file', k: 'Wording Selection Rule', v: 'By Commencement Date', meta: 'v3 applies to starts before 1 Oct 2026; v4 from 1 Oct to 14 Dec 2026; v5 from 15 Dec 2026.' },
-        { icon: 'clock', k: 'Approval Authority & Read-Only Mode', v: 'SOP Section 5 · Zero Writes', meta: 'No claim approvals, rejections, or status edits can be performed through the assistant.' },
+        { icon: 'shield', k: 'Approval Authority Limits (SOP §5)', v: 'Executive ≤ ₹1,50,000 · Manager ≤ ₹5,00,000', meta: '04_Claims_Desk_SOP.docx §5 & 06_Rate_Tables.xlsx. Head of Claims approves above ₹5,00,000 and every constructive total loss (>75% IDV). KYC (PAN + address proof) required above ₹1,00,000 (Circular LS/CL/2025/04).' },
+        { icon: 'clock', k: 'Survey Limits & Turnaround', v: '₹50,000 SOP §4 · ₹60,000 Collision (14 Dec+)', meta: 'Circular LS/CL/2026/43 updates collision photo-survey limit to ₹60,000 from 14 Dec 2026 (night losses & >1,50,000 km still require physical/manager review per Manual §§4.6–4.7). Update customers every 48 hrs; settle within 7 days of last document (SOP §6).' },
+        { icon: 'alert', k: 'PII Masking & Fraud Boundary', v: 'Last 4 Chars · Fraud Manager-Only', meta: 'Policyholder phone numbers and emails are automatically masked to last 4 characters for Executives (Manual §9). Never disclose a fraud flag to a customer — state the claim is under manager review (SOP §7).' },
+        { icon: 'file', k: 'Wording Governance & Read-Only Mode', v: 'By Start Date · Zero Writes (mode=ro)', meta: 'v3 applies to starts before 1 Oct 2026 (7-day intimation); v4 from 1 Oct to 14 Dec (48-hr); v5 from 15 Dec (₹5,000 consumables cap). No approvals or edits can run via the assistant.' },
       ], false),
     },
   ]);
@@ -874,9 +908,10 @@ function renderCustomerOverview(user, dash, goTo) {
     const b1 = el('button', 'btn btn-outline btn-xs', 'Full Dossier');
     b1.type = 'button';
     b1.addEventListener('click', () => openClaimDialog(active.claim_no));
-    const b2 = el('button', 'btn btn-brand btn-xs', 'Verify Payout');
+    const askCfg = claimAskConfig(active, true);
+    const b2 = el('button', 'btn btn-brand btn-xs', askCfg.label);
     b2.type = 'button';
-    b2.addEventListener('click', () => chatbot.askQuestion(`How much will LaneSure pay on my claim ${active.claim_no}?`, { autoSend: true }));
+    b2.addEventListener('click', () => chatbot.askQuestion(askCfg.question, { autoSend: true }));
     right.append(b1, b2);
     head.append(left, right);
 
@@ -962,7 +997,7 @@ function renderCustomerOverview(user, dash, goTo) {
     payPanel.append(ul);
   } else {
     const pad = el('div', 'surface-panel-pad');
-    pad.append(el('p', 'muted-sm', 'No settled claim payouts yet as of 18 Dec 2026.'));
+    pad.append(el('p', 'muted-sm', `No settled claim payouts yet as of ${dash.as_of}.`));
     payPanel.append(pad);
   }
   railCol.append(payPanel);
@@ -972,7 +1007,7 @@ function renderCustomerOverview(user, dash, goTo) {
   const supPad = el('div', 'surface-panel-pad');
   supPad.append(
     el('h3', 'panel-title', 'Need help with a claim?'),
-    el('p', 'panel-sub', 'Ask the Claims Assistant for clause-cited answers, or call our 24×7 helpline on 1800-266-5263.'),
+    el('p', 'panel-sub', 'Ask the Claims Assistant for clause-cited answers, use the helpline (8 AM – 10 PM, all days), or email claims.desk@lanesure.example.'),
   );
   const supActs = el('div', 'welcome-actions');
   supActs.style.marginTop = '12px';
@@ -1038,10 +1073,10 @@ function renderCustomerPoliciesGrid(policies) {
     } else {
       tags.append(el('span', 'meta-tag neutral', 'Standard Cover'));
     }
-    const link = el('button', 'text-link', 'Check cover rules →');
+    const link = el('button', 'text-link', 'Check intimation deadline →');
     link.type = 'button';
     link.addEventListener('click', () => {
-      chatbot.askQuestion(`Under my policy ${p.policy_no}, how soon after a loss must an own-damage claim be intimated?`, { autoSend: true });
+      chatbot.askQuestion(`What is the intimation deadline under my policy ${p.policy_no}?`, { autoSend: true });
     });
     foot.append(tags, link);
     card.append(foot);
@@ -1050,11 +1085,11 @@ function renderCustomerPoliciesGrid(policies) {
   return grid;
 }
 
-function renderCustomerClaimsPanel(claims) {
+function renderCustomerClaimsPanel(claims, asOf = '2026-12-18') {
   const panel = el('section', 'surface-panel');
   if (!claims.length) {
     const pad = el('div', 'surface-panel-pad');
-    pad.append(el('p', 'muted-sm', 'No claims recorded on your account as of 18 Dec 2026.'));
+    pad.append(el('p', 'muted-sm', `No claims recorded on your account as of ${asOf}.`));
     panel.append(pad);
     return panel;
   }
@@ -1132,9 +1167,10 @@ function renderCustomerClaimsPanel(claims) {
       const b1 = el('button', 'btn btn-outline btn-xs', 'Dossier');
       b1.type = 'button';
       b1.addEventListener('click', () => openClaimDialog(c.claim_no));
-      const b2 = el('button', 'btn btn-ghost btn-xs', 'Ask');
+      const askCfg = claimAskConfig(c, true);
+      const b2 = el('button', 'btn btn-ghost btn-xs', askCfg.shortLabel);
       b2.type = 'button';
-      b2.addEventListener('click', () => chatbot.askQuestion(`How much will LaneSure pay on my claim ${c.claim_no}?`, { autoSend: true }));
+      b2.addEventListener('click', () => chatbot.askQuestion(askCfg.question, { autoSend: true }));
       acts.append(b1, b2); tdAct.append(acts); tr.append(tdAct);
       tbody.append(tr);
     }
@@ -1144,11 +1180,11 @@ function renderCustomerClaimsPanel(claims) {
   return panel;
 }
 
-function renderCustomerPaymentsPanel(payments) {
+function renderCustomerPaymentsPanel(payments, asOf = '2026-12-18') {
   const panel = el('section', 'surface-panel');
   if (!payments.length) {
     const pad = el('div', 'surface-panel-pad');
-    pad.append(el('p', 'muted-sm', 'No claim settlement disbursements recorded as of 18 Dec 2026.'));
+    pad.append(el('p', 'muted-sm', `No claim settlement disbursements recorded as of ${asOf}.`));
     panel.append(pad);
     return panel;
   }
@@ -1186,11 +1222,11 @@ function renderCustomerPaymentsPanel(payments) {
   return panel;
 }
 
-function renderCustomerGrievancesPanel(grievances) {
+function renderCustomerGrievancesPanel(grievances, asOf = '2026-12-18') {
   const panel = el('section', 'surface-panel');
   if (!grievances.length) {
     const pad = el('div', 'surface-panel-pad');
-    pad.append(el('p', 'muted-sm', 'No grievances logged on your account as of 18 Dec 2026.'));
+    pad.append(el('p', 'muted-sm', `No grievances logged on your account as of ${asOf}.`));
     panel.append(pad);
     return panel;
   }
@@ -1288,7 +1324,7 @@ function renderManagerOverview(dash, goTo) {
   frag.append(buildKpiStrip([
     { label: 'Waiting for Manager', value: fmtNum(k.referred), sub: 'Referred status queue', tone: 'warn' },
     { label: 'Fraud Review Flagged', value: fmtNum(k.fraud_flagged), sub: 'Manager-only visibility', tone: 'alert' },
-    { label: 'High-Value Pending (₹1L+)', value: fmtNum(k.high_value_pending), sub: 'Active claims ≥ ₹1,00,000' },
+    { label: 'Above Exec Limit (> ₹1.5L)', value: fmtNum(k.high_value_pending), sub: `Pending estimates > ${fmtINR(k.high_value_threshold || 150000)} (SOP §5)` },
     { label: 'Settled Portfolio', value: fmtCompactINR(k.total_paid), sub: `${fmtNum(k.settled)} of ${fmtNum(k.total_claims)} claims settled`, tone: 'ok' },
   ]));
 
@@ -1381,10 +1417,12 @@ function renderStaffClaimsPanel(allRows, {
     panel.append(el('div', `notice-strip ${notice.tone || ''}`, notice.text));
   }
 
+  const PAGE_SIZE = 75;
   let searchTerm = '';
   let statusFilter = initialStatus;
   let wordingFilter = 'all';
   let sortMode = defaultSort;
+  let visibleLimit = PAGE_SIZE;
 
   const toolbar = el('div', 'toolbar');
   const sWrap = el('div', 'search-wrap');
@@ -1424,6 +1462,7 @@ function renderStaffClaimsPanel(allRows, {
       b.setAttribute('aria-pressed', String(st === statusFilter));
       b.addEventListener('click', () => {
         statusFilter = st;
+        visibleLimit = PAGE_SIZE;
         btns.forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
         draw();
       });
@@ -1459,20 +1498,21 @@ function renderStaffClaimsPanel(allRows, {
       return;
     }
 
+    const shownRows = rows.slice(0, visibleLimit);
     const wrapper = el('div', 'table-wrapper');
     wrapper.tabIndex = 0;
     wrapper.setAttribute('role', 'region');
     wrapper.setAttribute('aria-label', caption);
 
     const table = el('table', 'data-table');
-    table.append(el('caption', '', `${caption} · Showing ${rows.length} of ${allRows.length}`));
+    table.append(el('caption', '', `${caption} · Showing ${fmtNum(shownRows.length)} of ${fmtNum(rows.length)} matching (${fmtNum(allRows.length)} total)`));
     const thead = document.createElement('thead');
     const hr = document.createElement('tr');
     for (const h of ['Claim No', 'Policyholder & Contact', 'City & Cause', 'Status', 'Estimate', 'Payable', 'Actions']) hr.append(el('th', '', h));
     thead.append(hr); table.append(thead);
 
     const tbody = document.createElement('tbody');
-    for (const r of rows) {
+    for (const r of shownRows) {
       const tr = document.createElement('tr');
       const th = el('th'); th.scope = 'row';
       const ids = el('div', 'cell-stack');
@@ -1503,24 +1543,45 @@ function renderStaffClaimsPanel(allRows, {
       const b1 = el('button', 'btn btn-outline btn-xs', 'Dossier');
       b1.type = 'button';
       b1.addEventListener('click', () => openClaimDialog(r.claim_no));
-      const b2 = el('button', 'btn btn-ghost btn-xs', 'Ask');
+      const askCfg = claimAskConfig(r, false);
+      const b2 = el('button', 'btn btn-ghost btn-xs', askCfg.shortLabel);
       b2.type = 'button';
-      b2.addEventListener('click', () => chatbot.askQuestion(`Work out the payable amount on claim ${r.claim_no} under the policy terms.`, { autoSend: true }));
+      b2.addEventListener('click', () => chatbot.askQuestion(askCfg.question, { autoSend: true }));
       acts.append(b1, b2); tdAct.append(acts); tr.append(tdAct);
       tbody.append(tr);
     }
     table.append(tbody); wrapper.append(table); host.append(wrapper);
+
+    if (rows.length > shownRows.length) {
+      const moreBar = el('div', 'toolbar');
+      moreBar.style.borderBottom = '0';
+      moreBar.style.borderTop = '1px solid var(--border)';
+      moreBar.append(el('span', 'muted-sm', `Showing ${fmtNum(shownRows.length)} of ${fmtNum(rows.length)} matching claims`));
+      const moreBtn = el('button', 'btn btn-outline btn-xs', `Load ${Math.min(PAGE_SIZE, rows.length - shownRows.length)} more`);
+      moreBtn.type = 'button';
+      moreBtn.addEventListener('click', () => {
+        visibleLimit += PAGE_SIZE;
+        draw();
+      });
+      moreBar.append(moreBtn);
+      host.append(moreBar);
+    }
   };
 
-  search.addEventListener('input', () => { searchTerm = search.value; draw(); });
-  wordingSel.addEventListener('change', () => { wordingFilter = wordingSel.value; draw(); });
-  sortSel.addEventListener('change', () => { sortMode = sortSel.value; draw(); });
+  search.addEventListener('input', () => { searchTerm = search.value; visibleLimit = PAGE_SIZE; draw(); });
+  wordingSel.addEventListener('change', () => { wordingFilter = wordingSel.value; visibleLimit = PAGE_SIZE; draw(); });
+  sortSel.addEventListener('change', () => { sortMode = sortSel.value; visibleLimit = PAGE_SIZE; draw(); });
   draw();
   return panel;
 }
 
-function renderGaragesPanel(garages) {
+function renderGaragesPanel(garages, cityCount = 12) {
   const panel = el('section', 'surface-panel');
+  panel.append(el(
+    'div',
+    'notice-strip info',
+    `Registry Scope: SQLite lists ${fmtNum(garages.length)} workshops across ${fmtNum(cityCount)} cities (always match by Garage ID). Live cashless eligibility on a repair date is governed by 07_Network_Garages_as_of_2026-11-01.xlsx (104 cashless / 16 reimbursement as of 1 Nov 2026) and subsequent weekly bulletins (G-114 suspended 12 Nov, G-131 added 2 Dec, G-108 suspended 9 Dec).`,
+  ));
   let tierFilter = 'all';
   let dupOnly = false;
 
@@ -1621,7 +1682,18 @@ function renderStaffDirectoryPanel(staff) {
 
   const pills = el('div', 'filter-pills');
   const btns = [];
-  for (const [val, lbl] of [['all', `All (${staff.length})`], ['claims_manager', 'Managers'], ['claims_executive', 'Executives']]) {
+  const roleCounts = staff.reduce((acc, s) => {
+    acc[s.role] = (acc[s.role] || 0) + 1;
+    return acc;
+  }, {});
+  const filterDefs = [
+    ['all', `All (${staff.length})`],
+    ['claims_manager', `Managers (${roleCounts.claims_manager || 0})`],
+    ['claims_executive', `Executives (${roleCounts.claims_executive || 0})`],
+    ['surveyor', `Surveyors (${roleCounts.surveyor || 0})`],
+    ['head_of_claims', `Head of Claims (${roleCounts.head_of_claims || 0})`],
+  ].filter(([val]) => val === 'all' || roleCounts[val]);
+  for (const [val, lbl] of filterDefs) {
     const b = el('button', 'filter-pill', lbl);
     b.type = 'button';
     b.setAttribute('aria-pressed', String(val === 'all'));
@@ -1680,6 +1752,8 @@ function renderStaffDirectoryPanel(staff) {
 
 async function openClaimDialog(claimNo) {
   dialogClaimNo = claimNo;
+  dialogClaimStatus = '';
+  dialogAskBtn.textContent = 'Ask Assistant about this claim';
   claimDialogTitle.textContent = `Claim ${claimNo}`;
   claimDialogBody.replaceChildren(el('p', 'muted-sm', 'Loading role-scoped claim dossier…'));
   claimDialog.showModal();
@@ -1688,6 +1762,9 @@ async function openClaimDialog(claimNo) {
     const d = await apiJson(`/api/portal/claims/${encodeURIComponent(claimNo)}`);
     claimDialogBody.replaceChildren();
     const { claim, policy, items, surveys, payments, contact, garage } = d;
+    dialogClaimStatus = (claim.status || '').toLowerCase();
+    const askCfg = claimAskConfig(claim, activeUser?.role === 'customer');
+    dialogAskBtn.textContent = `${askCfg.label} with Assistant`;
 
     const badgeRow = el('div', 'dossier-badges');
     badgeRow.append(statusPill(claim.status));
@@ -1712,10 +1789,13 @@ async function openClaimDialog(claimNo) {
       ['Stored Payable', fmtINR(claim.payable_amount)],
       ['Policy Period', policy ? `${policy.start_date} → ${policy.end_date}` : '—'],
       ['Vehicle', policy ? `${policy.make} ${policy.model} (${fmtNum(policy.engine_cc)} cc)` : '—'],
-      ['IDV · Add-ons', policy ? `${fmtINR(policy.idv)} · ${policy.addons || 'None'}` : '—'],
+      ['IDV · Vol. Deductible', policy ? `${fmtINR(policy.idv)} · ${fmtINR(policy.voluntary_deductible)}` : '—'],
+      ['Add-ons', policy?.addons ? policy.addons : 'None'],
       ['Workshop', garage ? `${garage.name} (${garage.garage_id}, ${garage.city})` : (claim.garage_id || '—')],
       ['Contact on File', contact ? `${contact.phone} · ${contact.email}` : '—'],
     ];
+    if (claim.approver_id) pairs.push(['Approver ID', claim.approver_id]);
+    if (claim.rejection_reason) pairs.push(['Rejection Reason', claim.rejection_reason]);
     for (const [k, v] of pairs) {
       const box = el('div');
       box.append(el('dt', '', k), el('dd', '', String(v ?? '—')));
@@ -1774,8 +1854,12 @@ async function openClaimDialog(claimNo) {
 
 dialogAskBtn.addEventListener('click', () => {
   const cno = dialogClaimNo;
+  const st = dialogClaimStatus;
   claimDialog.close();
-  if (cno) chatbot.askQuestion(`Work out the payable amount on claim ${cno} under the policy terms.`, { autoSend: true });
+  if (cno) {
+    const askCfg = claimAskConfig({ claim_no: cno, status: st }, activeUser?.role === 'customer');
+    chatbot.askQuestion(askCfg.question, { autoSend: true });
+  }
 });
 
 // --- Event Wiring & Boot ----------------------------------------------------------------------------------
@@ -1810,6 +1894,7 @@ heroForm.addEventListener('submit', (e) => {
 segCustomer.addEventListener('click', () => setLoginSegment('customer'));
 segStaff.addEventListener('click', () => setLoginSegment('staff'));
 
+document.getElementById('switch-account-btn').addEventListener('click', () => handleLogout({ goToLogin: true }));
 document.getElementById('logout-btn').addEventListener('click', () => handleLogout({ goToLogin: false }));
 document.getElementById('mobile-menu-btn').addEventListener('click', () => sidebar.classList.add('is-open'));
 document.getElementById('sidebar-close-btn').addEventListener('click', () => sidebar.classList.remove('is-open'));

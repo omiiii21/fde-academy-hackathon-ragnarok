@@ -37,9 +37,9 @@
         </div>
 
         <div class="header-actions">
-          <span class="header-helpline num">
-            <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
-            <span>1800-266-5263</span>
+          <span class="header-helpline">
+            <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <span>Helpline: 8 AM – 10 PM (All Days)</span>
           </span>
           <button type="button" class="btn btn-ghost btn-icon-only theme-toggle" aria-label="Switch theme" title="Switch theme">
             <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
@@ -58,7 +58,7 @@
             <p class="hero-eyebrow">Private Car Motor Insurance</p>
             <h1 class="hero-title">Motor insurance without the fine-print maze.</h1>
             <p class="hero-lead">
-              Access your active policies, track live claim assessments, locate verified cashless workshops, and get clause-cited answers directly from the LaneSure Claims Desk.
+              Access your active policies, track live claim assessments, search registered network workshops, and get clause-cited answers directly from the LaneSure Claims Desk.
             </p>
 
             <!-- Direct Account / Policy Portal Entry Bar -->
@@ -112,17 +112,17 @@
             <div class="metric-cell">
               <dt>Claims Settled</dt>
               <dd id="stat-settled">—</dd>
-              <p class="metric-sub">Verified as of <span id="stat-as-of">18 Dec 2026</span></p>
+              <p class="metric-sub">Of <span id="stat-claims-total">—</span> claims as of <span id="stat-as-of">2026-12-18</span></p>
             </div>
             <div class="metric-cell">
-              <dt>Network Garages</dt>
+              <dt>Registered Garages</dt>
               <dd id="stat-garages">—</dd>
-              <p class="metric-sub">Cashless workshops across Tier 1–3 cities</p>
+              <p class="metric-sub"><span id="stat-garage-cities">12</span> cities (Tier 1–3) · Cashless dated by bulletin</p>
             </div>
             <div class="metric-cell">
               <dt>Protected Policyholders</dt>
               <dd id="stat-customers">—</dd>
-              <p class="metric-sub">48-hour standard own-damage intimation</p>
+              <p class="metric-sub">48-hr (v4/v5) or 7-day (v3) own-damage intimation</p>
             </div>
           </dl>
         </div>
@@ -217,7 +217,7 @@
               <span class="spec-code">ADD-ON · ZD</span>
               <div>
                 <h3>Nil Depreciation Cover</h3>
-                <p>Eliminates age and material depreciation on eligible replaced parts for up to two admissible claims per policy year. Tyres, tubes, and batteries remain subject to standard 50% rules under Clause N2.</p>
+                <p>Eliminates age and material depreciation on eligible replaced parts for the first two non-rejected own-damage claims per policy year (vehicles up to 5 years old at start). Tyres, tubes, and batteries remain depreciated at 50% under Clause N2; deductibles still apply.</p>
                 <span class="spec-clause">03_Addon_Covers_Wording.pdf · Clauses N1–N5</span>
               </div>
             </article>
@@ -226,8 +226,8 @@
               <span class="spec-code">ADD-ON · CON</span>
               <div>
                 <h3>Consumables Cover</h3>
-                <p>Reimburses engine oil, coolant, brake fluid, nuts, bolts, and workshop consumables needed for admissible repairs, subject to any per-claim wording cap applicable to your start date.</p>
-                <span class="spec-clause">Clauses C4 &amp; C4A · Wording v5 cap ₹5,000</span>
+                <p>Reimburses workshop consumables (engine oil, coolant, nuts, clips, and fasteners) needed for an admissible repair. Policies starting from 15 Dec 2026 under Wording v5 cap consumables at ₹5,000 per claim.</p>
+                <span class="spec-clause">03_Addon_Covers_Wording.pdf · Clauses K1–K2 · Wording v5 C4A</span>
               </div>
             </article>
 
@@ -235,8 +235,8 @@
               <span class="spec-code">ADD-ON · EP</span>
               <div>
                 <h3>Engine Protect</h3>
-                <p>Removes standard water-ingression and hydrostatic lock exclusions for flood-affected engines—with no rupee sub-cap in the governing add-on wording.</p>
-                <span class="spec-clause">03_Addon_Covers_Wording.pdf · Clause P1 &amp; E4</span>
+                <p>Removes Exclusion E4 for water ingression and hydrostatic lock in the engine during heavy rainfall or flooding, with no rupee sub-cap in the governing add-on wording.</p>
+                <span class="spec-clause">03_Addon_Covers_Wording.pdf · Clause P1 &amp; Exclusion E4</span>
               </div>
             </article>
           </div>
@@ -274,9 +274,9 @@
               <div class="directory-row">
                 <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
                 <div>
-                  <span class="directory-k">24×7 Toll-Free Motor Helpline</span>
-                  <p class="directory-v num">1800-266-5263</p>
-                  <p class="directory-meta">Accident intimation, cashless garage authorization, and flatbed towing reimbursement guidance.</p>
+                  <span class="directory-k">Recorded Motor Claims Helpline</span>
+                  <p class="directory-v">8 AM – 10 PM · All Days (incl. Public Holidays)</p>
+                  <p class="directory-meta">Per Circular LS/CL/2025/09. Intimations submitted via the LaneSure app after 10 PM are registered the same night and are not late for that reason.</p>
                 </div>
               </div>
 
@@ -284,26 +284,26 @@
                 <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
                 <div>
                   <span class="directory-k">Claims &amp; Documentation Desk</span>
-                  <p class="directory-v">claims@lanesure.in</p>
-                  <p class="directory-meta">Submit DigiLocker RC copies, signed authorizations, or follow up on surveyor assessments.</p>
+                  <p class="directory-v mono">claims.desk@lanesure.example</p>
+                  <p class="directory-meta">Official claims desk correspondence address. DigiLocker RC copies are accepted under Motor Claims Manual §3.4 &amp; Circular LS/CL/2026/17.</p>
                 </div>
               </div>
 
               <div class="directory-row">
                 <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
                 <div>
-                  <span class="directory-k">Grievance Redressal Officer</span>
-                  <p class="directory-v">3-Day Acknowledgement · 15-Day Resolution</p>
-                  <p class="directory-meta">Formal escalation SLA under LaneSure's Grievance Redressal Policy (Clauses R2 &amp; R3).</p>
+                  <span class="directory-k">Grievance Redressal Policy (LS-GR 3)</span>
+                  <p class="directory-v">2 Working Days Ack · 14 Days Resolution</p>
+                  <p class="directory-meta">Escalations to the Grievance Officer receive a response within 10 days (14_Grievance_Redressal_Policy.pdf, Clauses R2 &amp; R3).</p>
                 </div>
               </div>
 
               <div class="directory-row">
                 <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
                 <div>
-                  <span class="directory-k">Registered Corporate Office</span>
-                  <p class="directory-v">Bellandur, Outer Ring Road, Bengaluru 560103</p>
-                  <p class="directory-meta">LaneSure General Insurance Ltd. · Operational desk cutoff 18 December 2026.</p>
+                  <span class="directory-k">Claims Department Headquarters</span>
+                  <p class="directory-v">Corporate Office, Pune</p>
+                  <p class="directory-meta">LaneSure General Insurance Limited · Operational cutoff date <span id="contact-as-of">2026-12-18</span>.</p>
                 </div>
               </div>
             </div>
@@ -333,14 +333,14 @@
               <button type="button" class="portal-row" data-action="open-login" data-role-hint="staff">
                 <div>
                   <strong>Claims Executive Desk</strong>
-                  <span>India-wide queue, masked policyholder contacts (last 4) &amp; network garages</span>
+                  <span>All-India claims queue, masked policyholder contacts (last 4) &amp; garage registry</span>
                 </div>
                 <span class="portal-row-arrow" aria-hidden="true">→</span>
               </button>
               <button type="button" class="portal-row" data-action="open-login" data-role-hint="staff">
                 <div>
                   <strong>Claims Manager Command</strong>
-                  <span>70-claim referral queue, fraud review indicators, unmasked contacts &amp; team</span>
+                  <span><span id="portal-referred-count">—</span> referred claims, fraud review queue, unmasked contacts &amp; team directory</span>
                 </div>
                 <span class="portal-row-arrow" aria-hidden="true">→</span>
               </button>
@@ -419,7 +419,7 @@
             <h3>Support</h3>
             <ul>
               <li><a href="#claims">How Payouts Work</a></li>
-              <li><a href="#contact">24×7 Toll-Free Helpline</a></li>
+              <li><a href="#contact">Helpline (8 AM – 10 PM)</a></li>
               <li><a href="#contact">Grievance Redressal</a></li>
               <li><a href="#faq">Claims FAQs</a></li>
             </ul>
@@ -434,7 +434,7 @@
           </div>
         </div>
         <div class="footer-bottom">
-          <span>© 2026 LaneSure General Insurance Ltd. · Synthetic dataset as of <span id="footer-as-of">18 Dec 2026</span></span>
+          <span>© 2026 LaneSure General Insurance Limited · Synthetic dataset as of <span id="footer-as-of">2026-12-18</span></span>
           <span>All customer, vehicle, policy, and claim records are fictional.</span>
         </div>
       </div>
@@ -566,8 +566,11 @@
             </div>
           </div>
           <div class="sidebar-footer-actions">
-            <button type="button" class="btn btn-outline btn-xs theme-toggle" aria-label="Toggle color theme">Theme</button>
-            <button type="button" id="logout-btn" class="btn btn-outline btn-xs">Sign out</button>
+            <button type="button" id="switch-account-btn" class="btn btn-outline btn-xs" title="Sign in as another role or account">Switch user</button>
+            <button type="button" class="btn btn-outline btn-xs btn-icon-only theme-toggle" aria-label="Toggle color theme" title="Toggle theme">
+              <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+            </button>
+            <button type="button" id="logout-btn" class="btn btn-outline btn-xs" title="Sign out to home page">Sign out</button>
           </div>
         </div>
       </aside>
@@ -603,9 +606,10 @@
           <div class="chat-head-left">
             <span class="chat-avatar" aria-hidden="true">
               <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+              <span class="chat-online-dot"></span>
             </span>
             <div style="min-width: 0;">
-              <h2>LaneSure Assistant</h2>
+              <h2>Claims Assistant</h2>
               <p id="chat-identity-sub" class="chat-sub">Verified session · Clause-cited</p>
             </div>
           </div>
@@ -619,9 +623,20 @@
             <button type="button" id="chat-new-btn" class="chat-icon-btn" title="New conversation" aria-label="New conversation">
               <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
             </button>
-            <button type="button" id="chat-close-btn" class="chat-icon-btn" title="Minimize assistant" aria-label="Minimize assistant">
+            <button type="button" id="chat-close-btn" class="chat-icon-btn" title="Minimize assistant (Esc)" aria-label="Minimize assistant">
               <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </button>
+          </div>
+        </div>
+
+        <div id="chat-context-bar" class="chat-context-bar" hidden>
+          <div class="chat-context-left">
+            <span class="chat-context-label">Active case</span>
+            <span id="chat-context-id" class="chat-context-id mono"></span>
+          </div>
+          <div class="chat-context-actions">
+            <button type="button" id="chat-context-dossier" class="chat-ctx-btn">Open dossier</button>
+            <button type="button" id="chat-context-clear" class="chat-ctx-btn subtle" title="Start a fresh topic without this claim context">Clear</button>
           </div>
         </div>
 
@@ -636,20 +651,38 @@
           <p id="chat-confirm" class="chat-confirm" hidden></p>
         </div>
 
-        <div id="chat-prompts" class="chat-prompts-bar" aria-label="Suggested questions"></div>
-        <div id="chat-messages" class="chat-messages" aria-live="polite" aria-label="Conversation"></div>
+        <div class="chat-body-wrap">
+          <div id="chat-messages" class="chat-messages" aria-live="polite" aria-label="Conversation"></div>
+          <button type="button" id="chat-scroll-btn" class="chat-scroll-btn" hidden aria-label="Jump to latest message">
+            <span>↓ Latest</span>
+          </button>
+        </div>
+
+        <div id="chat-prompts-drawer" class="chat-prompts-drawer" hidden aria-label="Role quick prompts">
+          <div class="chat-drawer-head">
+            <span>Quick actions</span>
+            <button type="button" id="chat-prompts-close" class="chat-ctx-btn subtle" aria-label="Hide quick actions">Hide</button>
+          </div>
+          <div id="chat-prompts" class="chat-drawer-list"></div>
+        </div>
 
         <form id="chat-form" class="chat-composer" autocomplete="off">
           <label for="chat-input" class="visually-hidden">Ask the LaneSure Claims Assistant</label>
           <div class="composer-row">
-            <textarea id="chat-input" name="question" rows="1" maxlength="2000" placeholder="Ask about claims, payouts, or clauses…" enterkeyhint="send"></textarea>
-            <button type="submit" id="chat-send-btn" class="btn-send-circle" aria-label="Send message">
+            <textarea id="chat-input" name="question" rows="1" maxlength="2000" placeholder="Ask about a claim, payout, deadline, or clause…" enterkeyhint="send"></textarea>
+            <button type="submit" id="chat-send-btn" class="btn-send-circle" aria-label="Send message" disabled>
               <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
             </button>
           </div>
           <div class="composer-meta">
-            <span id="chat-status" role="status"></span>
-            <span>Enter sends · / opens</span>
+            <div class="composer-meta-left">
+              <button type="button" id="chat-prompts-toggle" class="composer-pill-btn" aria-expanded="false">
+                <svg class="ic-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"/></svg>
+                <span>Prompts</span>
+              </button>
+              <span id="chat-status" role="status"></span>
+            </div>
+            <span class="composer-hint">Enter sends · / opens</span>
           </div>
         </form>
       </aside>
@@ -658,7 +691,7 @@
     <button type="button" id="assistant-launcher" class="assistant-launcher" aria-label="Open LaneSure Claims Assistant">
       <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
       <span>Ask LaneSure</span>
-      <span class="dot-emerald" aria-hidden="true"></span>
+      <kbd class="launcher-kbd" aria-hidden="true">/</kbd>
     </button>
   </div>
 

@@ -80,10 +80,12 @@ QUERIES: dict[str, str] = {
     "portal_overview_counts": (
         "SELECT "
         "(SELECT COUNT(*) FROM customers) AS customers, "
-        "(SELECT COUNT(*) FROM policies) AS policies, "
-        "(SELECT COUNT(*) FROM claims WHERE loss_date <= :as_of) AS claims, "
-        "(SELECT COUNT(*) FROM claims WHERE status = 'settled' AND loss_date <= :as_of) AS settled_claims, "
+        "(SELECT COUNT(*) FROM policies WHERE start_date <= :as_of AND end_date >= :as_of) AS policies, "
+        "(SELECT COUNT(*) FROM claims WHERE loss_date <= :as_of AND intimation_date <= :as_of) AS claims, "
+        "(SELECT COUNT(*) FROM claims WHERE status = 'settled' AND loss_date <= :as_of AND intimation_date <= :as_of) AS settled_claims, "
+        "(SELECT COUNT(*) FROM claims WHERE status = 'referred' AND loss_date <= :as_of AND intimation_date <= :as_of) AS referred_claims, "
         "(SELECT COUNT(*) FROM garages) AS garages, "
+        "(SELECT COUNT(DISTINCT city) FROM garages) AS garage_cities, "
         "(SELECT COUNT(*) FROM staff) AS staff"
     ),
     "portal_demo_customers": (
@@ -102,7 +104,7 @@ QUERIES: dict[str, str] = {
     "portal_customer_policies": (
         "SELECT policy_no, customer_id, start_date, end_date, wording_version, make, model, engine_cc, "
         "registration_no, registration_date, idv, voluntary_deductible, addons, ncb_pct, premium, channel "
-        "FROM policies WHERE customer_id = :customer_id ORDER BY start_date DESC, policy_no ASC"
+        "FROM policies WHERE customer_id = :customer_id AND start_date <= :as_of ORDER BY start_date DESC, policy_no ASC"
     ),
     "portal_customer_claims": (
         "SELECT c.claim_no, c.policy_no, c.loss_date, c.intimation_date, c.cause, c.loss_city, c.garage_id, "
@@ -110,11 +112,12 @@ QUERIES: dict[str, str] = {
         "p.make, p.model, p.registration_no, p.wording_version, p.addons, "
         "g.name AS garage_name, g.city AS garage_city, "
         "(SELECT COALESCE(SUM(pay.amount), 0) FROM payments pay WHERE pay.claim_no = c.claim_no AND pay.paid_on <= :as_of) AS paid_as_of, "
-        "(SELECT MAX(s.survey_date) FROM surveys s WHERE s.claim_no = c.claim_no AND s.survey_date <= :as_of) AS last_survey_date "
+        "(SELECT MAX(s.survey_date) FROM surveys s WHERE s.claim_no = c.claim_no AND s.survey_date <= :as_of) AS last_survey_date, "
+        "(SELECT COUNT(*) FROM claim_items ci WHERE ci.claim_no = c.claim_no AND (LOWER(ci.material) = 'consumable' OR LOWER(ci.category) = 'consumable' OR LOWER(ci.action) != 'replace')) AS non_plain_items "
         "FROM claims c "
         "JOIN policies p ON p.policy_no = c.policy_no "
         "LEFT JOIN garages g ON g.garage_id = c.garage_id "
-        "WHERE p.customer_id = :customer_id AND c.loss_date <= :as_of "
+        "WHERE p.customer_id = :customer_id AND c.loss_date <= :as_of AND c.intimation_date <= :as_of "
         "ORDER BY c.loss_date DESC, c.claim_no DESC"
     ),
     "portal_customer_grievances": (
@@ -214,7 +217,25 @@ QUERIES: dict[str, str] = {
     "portal_high_value_pending": (
         "SELECT COUNT(*) AS count FROM claims "
         "WHERE status IN ('intimated', 'surveyed', 'assessed', 'referred', 'approved') "
-        "AND estimate_amount >= :threshold AND loss_date <= :as_of"
+        "AND estimate_amount > :threshold AND loss_date <= :as_of AND intimation_date <= :as_of"
+    ),
+    "portal_payout_sample_claim": (
+        "SELECT c.claim_no FROM claims c "
+        "JOIN policies p ON p.policy_no = c.policy_no "
+        "WHERE c.status IN ('assessed', 'approved', 'settled') "
+        "AND c.cause = 'collision' "
+        "AND (p.addons IS NULL OR p.addons = '') "
+        "AND p.wording_version IN ('v3', 'v4') "
+        "AND c.fraud_flag = 0 "
+        "AND c.loss_date <= :as_of "
+        "AND c.intimation_date <= :as_of "
+        "AND EXISTS (SELECT 1 FROM surveys s WHERE s.claim_no = c.claim_no AND s.survey_date <= :as_of) "
+        "AND EXISTS (SELECT 1 FROM claim_items ci WHERE ci.claim_no = c.claim_no) "
+        "AND NOT EXISTS ("
+        "  SELECT 1 FROM claim_items ci WHERE ci.claim_no = c.claim_no "
+        "  AND (LOWER(ci.material) = 'consumable' OR LOWER(ci.category) = 'consumable' OR LOWER(ci.action) != 'replace')"
+        ") "
+        "ORDER BY c.loss_date DESC, c.claim_no DESC LIMIT :limit"
     ),
 }
 

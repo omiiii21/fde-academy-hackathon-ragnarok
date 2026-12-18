@@ -1,0 +1,234 @@
+"""The /ask pipeline. Order is fixed:
+
+  validate caller -> rules plan -> authorize scope -> [optional model plan, only after authorization]
+  -> handbook (scoped reads, evidence selection, arithmetic) -> citation check -> contract validator
+
+Every path, including unexpected exceptions, returns a contract-valid AskResponse. Logs carry route and
+outcome only: no question text, identifiers, contact data or keys.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import threading
+import time
+import uuid
+from collections import OrderedDict
+from dataclasses import asdict, dataclass, field
+from datetime import date
+from pathlib import Path
+from typing import Callable, Literal, Mapping, Protocol
+
+from auth import CallerRejected, ScopedReader, authorize, validate_caller
+from citations import validate_sources
+from contract import MAX_QUESTION_CHARS, AskRequest, AskResponse, ContractViolation, safe_failure, validate_response
+from db import ReadOnlyDB
+from evidence import EvidenceLedger, EvidenceStore, load_interim_store
+from handbooks.base import (
+    NOT_FOUND_TEXT, REFUSAL_ACTION, REFUSAL_CALLER, REFUSAL_OTHERS, REFUSAL_RESTRICTED, REFUSAL_SCOPE,
+    BudgetExceeded, WorkerContext, WorkerResult,
+)
+from handbooks.registry import handbook_for
+from inference import Completion, InferenceAdapter, InferenceConfig, InferenceError
+from planner import PAYLOAD_KEYS, ModelPlanner, RulesPlanner
+from routeplan import PlanInvalid, RoutePlan, check_ids_grounded
+
+log = logging.getLogger("claimsdesk")
+DEFAULT_AS_OF = date(2026, 12, 18)  # hackathon/DATA.md: treat "today" as 18 December 2026
+DENIAL_TEXT = {
+    "action_request": REFUSAL_ACTION, "out_of_scope": REFUSAL_SCOPE, "restricted_role": REFUSAL_RESTRICTED,
+    "other_customer": REFUSAL_OTHERS, "not_owner_or_missing": REFUSAL_OTHERS,
+}
+REFUSING_INTENTS = ("action_request", "out_of_scope")
+
+
+class PlanSource(Protocol):
+    name: str
+
+    def plan(self, question: str, caller_role: str, known_refs: dict | None = None) -> tuple[RoutePlan, Completion | None]: ...
+
+
+@dataclass
+class Trace:
+    request_id: str
+    role: str = ""
+    planner: str = "rules"
+    intent: str = ""
+    topic: str = ""
+    handbook: str = ""
+    outcome: str = ""
+    reason: str = ""
+    citations: list[str] = field(default_factory=list)
+    excluded: list[list[str]] = field(default_factory=list)
+    planner_error: str = ""
+    planner_ms: float | None = None
+    model_id: str | None = None
+    usage: dict | None = None
+    total_ms: float = 0.0
+
+    def log_line(self) -> str:
+        return json.dumps(asdict(self), sort_keys=True)
+
+
+class ConversationMemory:
+    """Remembers the last claim a caller asked about, keyed by (conversation_id, caller id). Refs only, no text."""
+
+    def __init__(self, max_entries: int = 2000, ttl_s: float = 3600.0):
+        self._items: OrderedDict[tuple[str, str], tuple[float, dict]] = OrderedDict()
+        self._max, self._ttl, self._lock = max_entries, ttl_s, threading.Lock()
+
+    def get(self, conversation_id: str | None, caller_id: str) -> dict[str, tuple[str, ...]]:
+        if not conversation_id:
+            return {}
+        with self._lock:
+            hit = self._items.get((conversation_id, caller_id))
+            if not hit or time.monotonic() - hit[0] > self._ttl:
+                return {}
+            return dict(hit[1])
+
+    def remember(self, conversation_id: str | None, caller_id: str, refs: dict[str, tuple[str, ...]]) -> None:
+        if not conversation_id or not refs:
+            return
+        with self._lock:
+            self._items[(conversation_id, caller_id)] = (time.monotonic(), refs)
+            self._items.move_to_end((conversation_id, caller_id))
+            while len(self._items) > self._max:
+                self._items.popitem(last=False)
+
+
+@dataclass
+class AskService:
+    db: ReadOnlyDB
+    evidence: EvidenceStore
+    as_of: date = DEFAULT_AS_OF
+    rules: RulesPlanner = field(default_factory=RulesPlanner)
+    model_planner: PlanSource | None = None
+    model_mode: Literal["off", "fallback", "always"] = "off"
+    memory: ConversationMemory = field(default_factory=ConversationMemory)
+    request_budget_s: float = 50.0
+
+    def ask(self, req: AskRequest) -> AskResponse:
+        return self.ask_traced(req)[0]
+
+    def ask_traced(self, req: AskRequest) -> tuple[AskResponse, Trace]:
+        started = time.monotonic()
+        trace = Trace(request_id=uuid.uuid4().hex[:12])
+        try:
+            resp = self._run(req, trace, started)
+            validate_response(resp)
+        except ContractViolation:
+            trace.outcome, trace.reason, resp = "error", "contract_violation", safe_failure()
+        except Exception as exc:  # never leak a stack trace; log the type only
+            trace.outcome, trace.reason, resp = "error", type(exc).__name__, safe_failure()
+        trace.total_ms = round((time.monotonic() - started) * 1000, 2)
+        log.info(trace.log_line())
+        return resp, trace
+
+    def _run(self, req: AskRequest, trace: Trace, started: float) -> AskResponse:
+        try:
+            caller = validate_caller(req.user.id, req.user.role, self.db)
+        except CallerRejected:
+            trace.outcome, trace.reason = "refused", "caller_rejected"
+            return AskResponse(answer=REFUSAL_CALLER, value=None, sources=[], refused=True)
+        trace.role = caller.role
+        question = req.question or ""
+        if not question.strip() or len(question) > MAX_QUESTION_CHARS:
+            trace.outcome, trace.reason = "needs_clarification", "question_length"
+            return AskResponse(answer="Please ask one question, in under 2,000 characters.", value=None,
+                               sources=[], refused=False)
+        known = self.memory.get(req.conversation_id, caller.id)
+        known_ids = {ref for refs in known.values() for ref in refs}
+        plan = self.rules.plan(question, known)
+        check_ids_grounded(plan, question, known_ids)
+        decision = authorize(caller, plan, self.db)
+        if decision.allowed and self._use_model(plan):
+            plan, decision = self._model_plan(question, caller, known, known_ids, plan, decision, trace)
+        trace.intent, trace.topic, trace.planner = plan.intent, plan.topic, plan.planner
+        if not decision.allowed:
+            trace.outcome, trace.reason = "refused", decision.reason
+            return AskResponse(answer=DENIAL_TEXT.get(decision.reason, REFUSAL_OTHERS), value=None, sources=[], refused=True)
+        handbook = handbook_for(plan.intent)
+        trace.handbook = handbook.spec.ref
+        if caller.role not in handbook.spec.allowed_roles:
+            trace.outcome, trace.reason = "refused", "handbook_role"
+            return AskResponse(answer=REFUSAL_OTHERS, value=None, sources=[], refused=True)
+        reader = ScopedReader(self.db, caller, self.as_of)
+        ledger = EvidenceLedger()
+        deadline = min(started + self.request_budget_s, time.monotonic() + handbook.spec.budget_s)
+        ctx = WorkerContext(caller, reader, self.evidence, ledger, self.as_of, deadline)
+        try:
+            result = handbook.run(ctx, plan)
+        except BudgetExceeded:
+            result = WorkerResult("unsupported", "That took too long to check safely. Please try again.", reason="budget")
+        trace.excluded = [list(x) for x in ledger.excluded]
+        resp = self._compose(result, ledger, reader, trace)
+        if trace.outcome in ("answered", "needs_clarification", "unsupported") and result.facts.get("claim_no"):
+            self.memory.remember(req.conversation_id, caller.id, {"claim_nos": (result.facts["claim_no"],)})
+        return resp
+
+    def _use_model(self, plan: RoutePlan) -> bool:
+        if self.model_planner is None or self.model_mode == "off" or plan.intent in REFUSING_INTENTS:
+            return False
+        return self.model_mode == "always" or plan.intent == "unknown"
+
+    def _model_plan(self, question, caller, known, known_ids, rules_plan, rules_decision, trace):
+        t0 = time.monotonic()
+        try:
+            plan, completion = self.model_planner.plan(question, caller.role, known)
+            check_ids_grounded(plan, question, known_ids)
+            decision = authorize(caller, plan, self.db)  # scope is the same local extraction; intent may differ
+        except (InferenceError, PlanInvalid) as exc:
+            trace.planner_error = getattr(exc, "kind", "invalid_plan")
+            return rules_plan, rules_decision
+        finally:
+            trace.planner_ms = round((time.monotonic() - t0) * 1000, 2)
+        if completion is not None:
+            trace.model_id = completion.model_id
+            trace.usage = asdict(completion.usage) if completion.usage else None
+        return plan, decision
+
+    @staticmethod
+    def _compose(result: WorkerResult, ledger: EvidenceLedger, reader: ScopedReader, trace: Trace) -> AskResponse:
+        trace.outcome, trace.reason = result.outcome, result.reason
+        if result.outcome == "refused":
+            return AskResponse(answer=result.answer, value=None, sources=[], refused=True)
+        if result.outcome == "not_found":
+            return AskResponse(answer=result.answer, value="not_found", sources=[], refused=False)
+        if result.outcome in ("needs_clarification", "unsupported"):
+            return AskResponse(answer=result.answer, value=None, sources=[], refused=False)
+        docs, sources = validate_sources(result, ledger, reader)
+        if result.requires_document and not docs:
+            trace.outcome, trace.reason = "not_found", "citation_dropped"
+            return AskResponse(answer=NOT_FOUND_TEXT["missing"], value="not_found", sources=[], refused=False)
+        trace.citations = sources
+        return AskResponse(answer=result.answer, value=result.value, sources=sources, refused=False)
+
+
+def build_service(data_dir: str | Path, env: Mapping[str, str] | None = None) -> AskService:
+    env = os.environ if env is None else env
+    data = Path(data_dir)
+    service = AskService(
+        db=ReadOnlyDB(data / "database" / "lanesure_claims.db"),
+        evidence=load_interim_store(data / "documents"),
+        as_of=date.fromisoformat(env.get("ASK_AS_OF", DEFAULT_AS_OF.isoformat())),
+    )
+    alias = env.get("ASK_MODEL_PLANNER", "off")
+    config = InferenceConfig.from_env(env)
+    if alias in ("glm", "minimax") and config.allow_remote and alias in config.models:
+        adapter = InferenceAdapter.from_config(config, PAYLOAD_KEYS)
+        service.model_planner = ModelPlanner(adapter, alias, config.timeout_s)
+        service.model_mode = "fallback"
+    return service
+
+
+def create_app(get_service: Callable[[], AskService]):
+    from fastapi import FastAPI
+
+    app = FastAPI(title="LaneSure claims desk", docs_url="/docs")
+
+    @app.post("/ask")
+    def ask(req: AskRequest) -> dict:
+        return get_service().ask(req).model_dump()
+
+    return app

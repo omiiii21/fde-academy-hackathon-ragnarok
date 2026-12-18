@@ -78,6 +78,16 @@ class Scope(BaseModel):
     status: Literal["referred", "settled", "approved", "assessed", "surveyed", "intimated", "rejected"] | None = None
     document: Document | None = None          # a claim-file item named in the question
     subject: Subject | None = None
+    written_authority: bool = False
+    referral: bool = False
+    rejection_question: bool = False
+    operation: Literal["painting", "denting", "bumper refit", "windshield fitting", "wheel alignment",
+                       "engine overhaul labour"] | None = None
+    conditional_calculation: bool = False
+    rate_requested: bool = False
+    court_filing: bool = False
+    ncb_slab_question: bool = False
+    hospitalisation: bool = False
     today: bool = False                       # "current", "today", "now": the handbook reads it as the as-of date
     on_date: date | None = None               # "on 20 August 2026": the day the question is about
     garage_id: str | None = Field(default=None, pattern=r"^G-\d{3}$")  # "garage G-185"

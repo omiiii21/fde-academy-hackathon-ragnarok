@@ -29,6 +29,7 @@ from handbooks.base import (
     NOT_FOUND_TEXT, REFUSAL_ACTION, REFUSAL_CALLER, REFUSAL_OTHERS, REFUSAL_RESTRICTED, REFUSAL_SCOPE,
     BudgetExceeded, WorkerContext, WorkerResult,
 )
+from handbooks.claim_files import delegated_status
 from handbooks.registry import handbook_for
 from inference import Completion, InferenceAdapter, InferenceConfig, InferenceError
 from payout_gate import PayoutAuthority, load_payout_authority
@@ -70,7 +71,11 @@ class Trace:
     total_ms: float = 0.0
 
     def log_line(self) -> str:
-        return json.dumps(asdict(self), sort_keys=True)
+        # Claim-file names may themselves contain customer record identifiers.
+        fields = asdict(self)
+        fields["source_count"] = len(fields.pop("citations"))
+        fields["excluded_count"] = len(fields.pop("excluded"))
+        return json.dumps(fields, sort_keys=True)
 
 
 class ConversationMemory:
@@ -149,6 +154,14 @@ class AskService:
         if decision.allowed and self._use_model(plan):
             plan, decision = self._model_plan(question, caller, known, known_ids, plan, decision, trace)
         trace.intent, trace.topic, trace.planner = plan.intent, plan.topic, plan.planner
+        if decision.reason == "not_owner_or_missing" and plan.scope.written_authority:
+            reader = ScopedReader(self.db, caller, self.as_of)
+            ledger = EvidenceLedger()
+            ctx = WorkerContext(caller, reader, self.evidence, ledger, self.as_of, started + self.request_budget_s)
+            grant = delegated_status(ctx, plan)
+            if grant:
+                trace.handbook = handbook_for(plan.intent).spec.ref
+                return self._compose(grant, ledger, reader, trace)
         if not decision.allowed:
             trace.outcome, trace.reason = "refused", decision.reason
             return AskResponse(answer=DENIAL_TEXT.get(decision.reason, REFUSAL_OTHERS), value=None, sources=[], refused=True)

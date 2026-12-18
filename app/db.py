@@ -1,14 +1,15 @@
 """Read-only access to the LaneSure claims database through named, parameterized queries.
 
 Three independent locks keep it read-only: the file opens with mode=ro, PRAGMA query_only is on, and an
-SQLite authorizer denies every action except reads. Callers can only run queries named in QUERIES, with
+SQLite authorizer denies every action except reads. General reads use queries named in QUERIES, with
 bound parameters, so no SQL is ever built from user text.
 
 Free-text columns (surveys.remarks, grievances.text) are never selected: they may hold instructions aimed
-at an assistant, and no handbook needs them.
+at an assistant. A SQLite function projects only validated observation clauses from the survey.
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 import threading
 from pathlib import Path
@@ -19,6 +20,12 @@ QUERIES: dict[str, str] = {
     "claim_owner": (
         "SELECT p.customer_id FROM claims c JOIN policies p ON p.policy_no = c.policy_no "
         "WHERE c.claim_no = :claim_no"
+    ),
+    "delegate_identity": "SELECT full_name, phone FROM customers WHERE customer_id = :customer_id",
+    "authorised_status": (
+        "SELECT c.status FROM claims c JOIN policies p USING(policy_no) JOIN customers u USING(customer_id) "
+        "WHERE c.claim_no = :claim_no AND p.policy_no = :policy_no AND u.full_name = :owner "
+        "AND c.intimation_date <= :as_of"
     ),
     "policy_owner": "SELECT customer_id FROM policies WHERE policy_no = :policy_no",
     "grievance_owner": "SELECT customer_id FROM grievances WHERE grievance_id = :grievance_id",
@@ -196,6 +203,7 @@ QUERIES: dict[str, str] = {
     ),
     "portal_garages": (
         "SELECT garage_id, name, city, city_tier, rating FROM garages "
+        "WHERE (:city IS NULL OR city = :city COLLATE NOCASE) "
         "ORDER BY city ASC, name ASC, garage_id ASC LIMIT :limit"
     ),
     "portal_garage_by_id": (
@@ -254,6 +262,8 @@ QUERIES: dict[str, str] = {
 
 # Tables each query reads, for citation checks ("database: <tables>").
 QUERY_TABLES: dict[str, tuple[str, ...]] = {
+    "portal_garage_by_id": ("garages",),
+    "authorised_status": ("claims",),
     "claim": ("claims",),
     "policy": ("policies",),
     "claim_items": ("claim_items",),
@@ -276,14 +286,50 @@ class UnknownQuery(KeyError):
     pass
 
 
+# Allow only factual clauses. Each must match in full so appended instructions, identifiers
+# and novel free text cannot enter the response, even if they follow a valid observation.
+_OBSERVATION = re.compile(
+    r"(?:customer|policyholder|owner) (?:present|absent) at (?:the )?(?:survey|inspection)"
+    r"|(?:photos|photographs|images) (?:uploaded|added) to (?:the )?claim file"
+    r"|damage (?:consistent|inconsistent) with (?:the )?reported (?:collision|impact|loss)"
+    r"|(?:front|rear|side) impact(?: at (?:low|high) speed)?"
+    r"|impact on (?:front|rear)(?: (?:left|right))?"
+    r"|parts listed are (?:replace-only|repairable)"
+    r"|water line visible at (?:floor|seat|dashboard) level"
+    r"|(?:electricals|engine|interior) affected"
+)
+
+
+def _survey_summary(remark):
+    if not isinstance(remark, str):
+        return None
+    facts = []
+    for fragment in re.split(r"[.;]", remark[:512]):
+        clause = " ".join(fragment.lower().split())
+        if not _OBSERVATION.fullmatch(clause):
+            break
+        facts.append(clause)
+    return "Survey findings: " + ", ".join(facts) + "." if facts else None
+
+
 class ReadOnlyDB:
     def __init__(self, path: str | Path):
         uri = Path(path).resolve().as_uri() + "?mode=ro"
         self._conn = sqlite3.connect(uri, uri=True, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA query_only = ON")
+        self._conn.create_function("survey_summary", 1, _survey_summary, deterministic=True)
         self._conn.set_authorizer(_authorizer)
         self._lock = threading.Lock()
+
+    def survey_observation(self, survey_id: str, claim_no: str) -> str | None:
+        """Keep untrusted text out of general row projections and model inputs."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT survey_summary(remarks) FROM surveys WHERE survey_id = ? AND claim_no = ?",
+                (survey_id, claim_no),
+            ).fetchone()
+        return row[0] if row else None
 
     def fetch(self, name: str, **params: object) -> list[dict]:
         sql = QUERIES.get(name)

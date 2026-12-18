@@ -3,8 +3,8 @@
 Every figure comes from code: rates and limits parsed from the cited clauses of the governing wording and the
 add-on wording, amounts from permitted claim rows, arithmetic in money.py. A stored payable is never an input.
 
-Order for a payout (handbook 2.0.0):
-  1. one claim the caller may see (authorize() already ran); rejected pays nil; nothing before assessment;
+Order for a payout (handbook 2.1.0):
+  1. one claim the caller may see (authorize() already ran); rejected pays nil; only conditional illustrations before assessment;
   2. the governing wording by policy commencement date (A1, A2), with C8 and Schedules A/B from that one file;
   3. cover: the cause must be a peril in C1 of that wording. Flood engine damage is excluded by E4 when the car was
      driven or cranked in water, unless Engine Protect (P1) is in force; the records don't say whether it was,
@@ -35,7 +35,7 @@ from payout_gate import ASSESSED_STATUSES, SLICE_ADDONS, ClaimFacts, GateResult
 from routeplan import RoutePlan
 
 SPEC = HandbookSpec(
-    id="payout_rates", version="2.0.0", intents=("payout", "rate_lookup"),
+    id="payout_rates", version="2.1.0", intents=("payout", "rate_lookup"),
     allowed_roles=("customer", "claims_executive", "claims_manager"), budget_s=8.0,
     summary="Own-damage payout per clauses C1, E4, C7, C8, C4/C4A and the add-on wording; rate lookups.",
 )
@@ -177,7 +177,13 @@ class PayoutRatesHandbook:
         if status == "rejected":
             return WorkerResult("answered", f"LaneSure is not paying on claim {no}: it was rejected.", 0,
                                 db_tables=["claims"], reason="rejected", facts=facts)
-        if status not in ASSESSED_STATUSES:  # SOP 8 and 9: no amount before parts and labour are agreed
+        illustrative = (status == "surveyed" and plan.topic == "claim_payout"
+                        and plan.scope.conditional_calculation and ctx.payout_authority is not None)
+        if illustrative and (claim.get("cause") != "collision" or claim.get("payable_amount") is not None):
+            return unsupported("I need a verified assessment before quoting a figure.", "not_assessed")
+        if illustrative:
+            facts["conditional_calculation"] = True
+        if status not in ASSESSED_STATUSES and not illustrative:
             return WorkerResult("unsupported", f"Claim {no} hasn't reached the assessed stage yet (its status is "
                                 f"'{status or 'unknown'}'), so LaneSure hasn't agreed an amount. I won't estimate one "
                                 "before the parts and labour are agreed.", None, reason="not_assessed", facts=facts)
@@ -230,6 +236,8 @@ class PayoutRatesHandbook:
                 return not_found("conflict", f"For claim {no}, the assessed parts, consumables and labour and the "
                                              "garage estimate fall on different sides of the constructive total loss "
                                              f"test in clause C7, so I won't pick one. {REVIEW}")
+            if illustrative and (over or estimate != gross):
+                return not_found("conflict", "I need verified repair lines matching the estimate for an illustration.")
             if over:
                 return self._total_loss(no, status, claim, c7, sched_b, idv, gross, compulsory, voluntary, rule, facts)
             return self._repair(ctx, no, status, claim, policy, c8, sched_a, sched_b, start, loss, registered, codes,
@@ -292,6 +300,9 @@ class PayoutRatesHandbook:
 
     @staticmethod
     def _phrase(no: str, status: str, amount: str, detail: str, approver: str | None = None) -> str:
+        if status == "surveyed":
+            return (f"If all listed items are agreed and approved unchanged, claim {no} would work out to {amount} "
+                    f"{detail} This is an illustration only. Assessment and approval are still pending.")
         if status == "assessed":  # manual 1.2 and Annexure D: an assessed amount is not a promise of payment
             who = f" by {approver}" if approver else ""
             return (f"The assessed amount on claim {no} is {amount}, subject to approval{who}, {detail} It isn't "
@@ -392,6 +403,8 @@ class PayoutRatesHandbook:
                   f"{format_inr(result.parts_after_depreciation)}, plus labour {format_inr(result.labour)}{plus}, less the "
                   f"compulsory deductible {format_inr(compulsory)} and the voluntary deductible {format_inr(voluntary)}.")
         answer = self._phrase(no, status, format_inr(result.payable), detail)
+        if facts.get("no_current_survey"):
+            answer += " The status says surveyed, but no survey is dated on or before the reporting date."
         if notes:
             answer += " " + " ".join(notes)
         answer += self._stored_note(claim, result.payable, facts)
@@ -429,9 +442,12 @@ class PayoutRatesHandbook:
         authority = ctx.payout_authority
         if authority is not None:
             ctx.check_deadline()
-            survey_days = (parse_day(s.get("survey_date")) for s in ctx.reader.surveys(no) or [])
+            survey_days = [parse_day(s.get("survey_date")) for s in ctx.reader.surveys(no) or []]
+            if facts.get("conditional_calculation") and not any(survey_days):
+                facts["no_current_survey"] = True
             payment_days = (parse_day(p.get("paid_on")) for p in ctx.reader.payments(no) or [])
             gate = authority.check(ClaimFacts(
+                conditional_calculation=facts.get("conditional_calculation", False),
                 cause=claim.get("cause") or "", loss_city=claim.get("loss_city"),
                 status=(claim.get("status") or "").lower(), addons=policy.get("addons") or "",
                 wording_version=c8.version, policy_start=start, policy_end=parse_day(policy.get("end_date")),

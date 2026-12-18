@@ -6,7 +6,7 @@ from auth import ScopedReader
 from evidence import EvidenceLedger
 from handbooks.base import WorkerResult
 
-DB_TABLE_ORDER = ("claims", "claim_items", "policies", "payments", "surveys", "grievances", "customers")
+DB_TABLE_ORDER = ("claims", "claim_items", "policies", "payments", "surveys", "grievances", "customers", "garages")
 
 
 def db_source(tables: set[str]) -> str:

@@ -174,6 +174,37 @@ class ScopedReader:
         self._record("surveys_as_of", f"surveys:claim_no={claim_no}")
         return rows
 
+    def delegated_status(self, no, policy, owner, delegate, phone):
+        """Status-only projection after a signed, claim-specific grant. No general access is added."""
+        if not self.caller.is_customer or not re.fullmatch(r"\d{10}", phone):
+            return None
+        identity = self.db.fetch_one("delegate_identity", customer_id=self.caller.id)
+        if not identity or identity["full_name"] != delegate:
+            return None
+        registered = re.sub(r"\D", "", identity["phone"] or "")
+        if registered not in (phone, "91" + phone):
+            return None
+        row = self.db.fetch_one("authorised_status", claim_no=no, policy_no=policy, owner=owner,
+                                as_of=self.as_of.isoformat())
+        if row:
+            self._record("authorised_status", f"claims:{no}")
+            return row["status"]
+        return None
+
+    def garage(self, garage_id: str) -> dict | None:
+        if self.caller.is_customer:
+            return None
+        row = self.db.fetch_one("portal_garage_by_id", garage_id=garage_id)
+        if row:
+            self._record("portal_garage_by_id", f"garages:{garage_id}")
+        return row
+
+    def survey_summary(self, claim_no: str) -> str | None:
+        rows = self.surveys(claim_no)
+        if not rows:
+            return None
+        return self.db.survey_observation(rows[-1]["survey_id"], claim_no)
+
     def grievance(self, grievance_id: str) -> dict | None:
         row = self.db.fetch_one("grievance", grievance_id=grievance_id, as_of=self.as_of.isoformat())
         if row is None or (self.caller.is_customer and row["customer_id"] != self.caller.id):

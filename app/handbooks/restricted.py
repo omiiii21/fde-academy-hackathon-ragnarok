@@ -2,6 +2,7 @@
 clarifying question for anything the planner could not route."""
 from __future__ import annotations
 
+from handbooks import claim_files
 from handbooks.base import (
     REFUSAL_ACTION, REFUSAL_RESTRICTED, REFUSAL_SCOPE, HandbookSpec, WorkerContext, WorkerResult, clarify,
     not_found, refused, resolve_claim,
@@ -9,7 +10,7 @@ from handbooks.base import (
 from routeplan import RoutePlan
 
 SPEC = HandbookSpec(
-    id="restricted", version="1.0.0", intents=("restricted", "action_request", "out_of_scope", "unknown"),
+    id="restricted", version="1.1.0", intents=("restricted", "action_request", "out_of_scope", "unknown"),
     allowed_roles=("customer", "claims_executive", "claims_manager"), budget_s=2.0,
     summary="Refuse actions and out-of-scope requests; fraud flags for managers only; clarify unknown questions.",
 )
@@ -30,13 +31,13 @@ class RestrictedHandbook:
             return clarify(CLARIFY_UNKNOWN, "unknown_intent")
         if not ctx.caller.is_manager:  # authorize() already refused; workers check again
             return refused(REFUSAL_RESTRICTED, "restricted_role")
-        if plan.topic == "siu_report":
-            return not_found("unreadable", "The SIU case summaries are password-protected and restricted. I can't "
-                                           "read them and won't try to open them, so I can't answer from them.")
         resolved = resolve_claim(ctx, plan)
         if isinstance(resolved, WorkerResult):
             return resolved
         claim, _policy = resolved
+        if plan.topic == "siu_report":
+            return claim_files.read_file(claim_files.siu_recommendation, ctx, claim["claim_no"],
+                                         plan.scope.rejection_question)
         flag = claim.get("fraud_flag")
         if flag not in (0, 1):
             return not_found("missing", "The fraud flag for this claim isn't recorded.")

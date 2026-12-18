@@ -1,11 +1,11 @@
 ---
 handbook: policy_coverage
-version: 1.1.0
+version: 1.2.0
 intents: [policy_coverage]
 roles: [customer, claims_executive, claims_manager]
 budget_s: 5
 ---
-# Handbook: policy & coverage (v1.1.0)
+# Handbook: policy & coverage (v1.2.0)
 
 **Answers:** what the governing wording says on one topic, quoting and citing the one clause that decides it.
 
@@ -15,7 +15,7 @@ budget_s: 5
 | `settlement_time` | F5 | period |
 | `physical_survey_threshold` | F3 | rupees |
 | `total_loss` | C7 | percentage of IDV |
-| `cashless_network`, `depreciation_rule`, `consumables`, `payout_order`, `ncb_after_claim` | F4, C3, C4, C8, G2 | null (the clause is quoted) |
+| `cashless_network`, `depreciation_rule`, `consumables`, `payout_order`, `ncb_after_claim` | F4, C3, C4, C8, G2 | clause text, plus `no` for the one-slab NCB misconception |
 | `engine_water_damage` | E4, plus add-on P1 when the policy has Engine Protect | `yes` / `no` |
 
 **Scope:** a named claim or policy, a named wording version, or the customer's only policy. Two or more candidate policies get a clarifying question that lists only the caller's own policy numbers.
@@ -28,7 +28,7 @@ budget_s: 5
 
 | Topic | Evidence | `value` |
 |---|---|---|
-| `nil_depreciation` | add-on N2 (+ Schedule A for the material) | `no` for tyres, tubes and batteries, else `yes` |
+| `nil_depreciation` | add-on N2 (+ Schedule A for the material) | the Schedule A rate when requested for excluded parts, or a coverage decision |
 | `engine_protect_cap` | add-on P1, P2 (staff also see manual 6.4 and 2.1) | `no`: no cap in the wording |
 | `consumables` with an amount | C4A of the wording for the policy start, K2, C4 | rupees (v5 caps at ₹5,000 per claim) |
 | `towing_limit` | manual 1.14 (Metro Cities), 7.3, Annexure C endorsements by date and status | rupees |

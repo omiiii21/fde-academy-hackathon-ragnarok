@@ -34,7 +34,7 @@ _OUT_OF_SCOPE = re.compile(
     re.I,
 )
 _RESTRICTED = re.compile(r"\b(?:fraud|siu|special investigation)\b", re.I)
-_GRIEVANCE = re.compile(r"\b(?:grievance|complaint|complain|escalat\w*|ombudsman|shikayat)\b", re.I)
+_GRIEVANCE = re.compile(r"\b(?:grievance|complaints?|complain(?:ed)?|escalat\w*|ombudsman|shikayat)\b", re.I)
 _PAYOUT = re.compile(
     r"\b(?:how much|payable|payout|pay out|settlement amount|entitled|will (?:i|we) (?:get|receive)"
     r"|kitna|milega|what will lanesure pay)\b",
@@ -92,6 +92,7 @@ CITIES = ("Mumbai", "Delhi", "Bengaluru", "Chennai", "Kolkata", "Hyderabad", "Pu
           "Sangli", "Nashik", "Goa", "Coimbatore", "Mysuru", "Gurugram", "Noida", "Ghaziabad")
 _CITY = re.compile(r"\b(" + "|".join(CITIES) + r")\b", re.I)
 _DOCUMENTS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("recording", re.compile(r"\b(?:recorded (?:helpline )?call|call recording)\b", re.I)),
     ("fax", re.compile(r"\bfax", re.I)),
     ("chat", re.compile(r"\bchat\b|\bwhatsapp\b", re.I)),
     ("field_note", re.compile(r"\bodometer\b|\bfield note\b|referred to a claims manager before", re.I)),
@@ -128,10 +129,25 @@ def extract_scope(question: str, known_refs: dict[str, tuple[str, ...]] | None =
     status = next((name for name, pattern in _STATUS_WORDS if re.search(pattern, question, re.I)), None)
     subject = ("electric_vehicle" if re.search(r"\belectric\b|\bEV\b", question, re.I)
                else "aadhaar" if re.search(r"\baadhaar\b", question, re.I) else None)
+    operations = re.findall(
+        r"\b(?:painting|denting|bumper refit|windshield fitting|wheel alignment|engine overhaul labour)\b",
+        question.lower())
     return Scope(**found, wording_version=f"v{version.group(1)}" if version else None, material=material,
                  policy_start=_date(start) if start else None,
                  amount_inr=int(amount.group(1).replace(",", "")) if amount and amount.group(1).strip(",") else None,
                  city=next(c for c in CITIES if c.lower() == city.group(1).lower()) if city else None,
+                 operation=operations[0] if len(operations) == 1 else None,
+                 written_authority=bool(re.search(r"\b(?:authori[sz]ed .{0,30}in writing|written authori[sz]ation)\b",
+                                                   question, re.I)),
+                 referral=bool(re.search(r"\brefer\w*\b", question, re.I)),
+                 rejection_question=bool(re.search(r"\b(?:reject|repudiat|deny)\w*", question, re.I)),
+                 conditional_calculation=bool(re.search(
+                     r"\b(?:work out|calculate|compute|estimate|projected|under (?:the )?policy terms)\b"
+                     r"|\b(?:if|once|after|when)\b.{0,30}\bapprov(?:ed|al)\b", question, re.I)),
+                 rate_requested=bool(re.search(r"\b(?:how much|kitna|kitni|percent\w*|rate)\b", question, re.I)),
+                 court_filing=bool(re.search(r"\b(?:consumer (?:court|forum)|file (?:a )?case)\b", question, re.I)),
+                 ncb_slab_question=bool(re.search(r"\b(?:one|1|a) slab\b", question, re.I)),
+                 hospitalisation=bool(re.search(r"\bhospitali[sz]\w*", question, re.I)),
                  document=document, status=status, subject=subject, today=bool(_TODAY.search(question)),
                  on_date=_date(dated[0]) if len(dated) == 1 else None,
                  garage_id=garages[0] if len(garages) == 1 else None)
@@ -157,6 +173,8 @@ class RulesPlanner:
         if _RESTRICTED.search(q):
             topic = "siu_report" if re.search(r"\b(?:siu|special investigation|investigation unit)\b", q, re.I) else "fraud_flag"
             return _plan("restricted", topic, scope)
+        if scope.hospitalisation and re.search(r"\blanesure\b", q, re.I):
+            return _plan("policy_coverage", "general", scope)
         if _OUT_OF_SCOPE.search(q):
             return _plan("out_of_scope", "none", scope)
         if re.search(r"\bconsumer (?:court|forum)\b|\blegal action\b|\blawyer\b|\badvocate\b|\bsue\b"
@@ -188,8 +206,6 @@ class RulesPlanner:
         if _CONTACT.search(q) and (has_customer or has_claim):
             return _plan("claim_status", "contact_details", scope)
         if re.search(r"\b(?:nil|zero)[ -]?dep\w*", q, re.I):
-            if scope.material and re.search(r"\b(?:how much|kitna|kitni|what (?:rate|percent)|rate)\b", q, re.I):
-                return _plan("rate_lookup", "depreciation_rate", scope)  # N2 keeps the Schedule A rate: a rate question
             return _plan("policy_coverage", "nil_depreciation", scope)
         if re.search(r"\bengine protect\b", q, re.I) and re.search(r"\b(?:cap|limit|maximum|most|up to|ceiling)\b", q, re.I):
             return _plan("policy_coverage", "engine_protect_cap", scope)

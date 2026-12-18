@@ -300,3 +300,11 @@ def test_an_unlisted_circular_blocks_every_payout(desk, tmp_path):
     rel = "10_Circulars/Circular_LS-CL-2026-45.pdf"
     ask = desk(edit=(rel, (DOCS / "10_Circulars" / "Circular_LS-CL-2026-43.pdf").read_bytes()))
     assert ask("ST-951", "claims_executive", pay(1))["value"] == "not_found"
+
+
+def test_conditional_surveyed_calculation_does_not_promise_approval(desk):
+    ask = desk()
+    body = ask("ST-951", "claims_executive", "Calculate the payout if approved for claim CL-26-9999959")
+    assert body["value"] == EXPECTED_V4 and "illustration" in body["answer"]
+    assert "settled" not in body["answer"] and f"{V4}, clause C8" in body["sources"]
+    assert ask("ST-951", "claims_executive", "Who may approve CL-26-9999959?")["value"] == "not_found"

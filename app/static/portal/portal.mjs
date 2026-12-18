@@ -80,14 +80,6 @@ const SPECIMENS = {
 function claimAskConfig(claim, isCustomer) {
   const st = String(claim?.status || '').toLowerCase();
   const cno = claim?.claim_no || '';
-  if (claim?.source === 'portal_intake' || cno.startsWith('IN-')) {
-    const wv = claim?.wording_version || 'v5';
-    return {
-      label: `Ask Wording ${wv} Rules`,
-      shortLabel: 'Rules',
-      question: `What is the claim intimation deadline under wording ${wv}?`,
-    };
-  }
   if (PAYOUT_ELIGIBLE_STATUSES.has(st)) {
     return {
       label: 'Verify Payout',
@@ -1264,9 +1256,7 @@ function renderCustomerPoliciesGrid(policies) {
     const link = el('button', 'text-link', 'Intimation rule →');
     link.type = 'button';
     link.addEventListener('click', () => {
-      const q = p.source === 'portal_self_service'
-        ? `What is the claim intimation deadline under wording ${p.wording_version || 'v5'}?`
-        : `What is the intimation deadline under my policy ${p.policy_no}?`;
+      const q = `What is the intimation deadline under my policy ${p.policy_no}?`;
       chatbot.askQuestion(q, { autoSend: true });
     });
     footActs.append(claimBtn, link);
@@ -2361,12 +2351,10 @@ function populateGarageSelect(city) {
   const none = el('option', '', 'Not decided yet (assign later)');
   none.value = '';
   clmGarage.append(none);
-  const sorted = [...garages].sort((a, b) => {
-    const aMatch = a.city.toLowerCase() === String(city || '').toLowerCase() ? 0 : 1;
-    const bMatch = b.city.toLowerCase() === String(city || '').toLowerCase() ? 0 : 1;
-    if (aMatch !== bMatch) return aMatch - bMatch;
-    return `${a.city} ${a.name}`.localeCompare(`${b.city} ${b.name}`);
-  });
+  const selectedCity = String(city || '').trim().toLowerCase();
+  const sorted = garages
+    .filter((g) => !selectedCity || g.city.toLowerCase() === selectedCity)
+    .sort((a, b) => a.name.localeCompare(b.name));
   for (const g of sorted) {
     const opt = el('option', '', `${g.city} — ${g.name} (${g.garage_id})`);
     opt.value = g.garage_id;
@@ -2579,10 +2567,15 @@ async function boot() {
   loadDemoAccounts();
 
   try {
-    const { user } = await apiJson('/api/portal/me');
+    const { user } = await apiJson('/api/portal/session');
+    if (!user) return showSignedOutView();
     activeUser = user;
     await openAuthenticatedPortal();
   } catch {
+    showSignedOutView();
+  }
+
+  function showSignedOutView() {
     if (window.location.hash === '#register') showView('login', { authTab: 'register' });
     else if (window.location.hash === '#login') showView('login', { authTab: 'signin' });
     else showView('landing');

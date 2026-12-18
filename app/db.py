@@ -58,6 +58,19 @@ QUERIES: dict[str, str] = {
         "WHERE grievance_id = :grievance_id AND raised_on <= :as_of"
     ),
     "customer_contact": "SELECT customer_id, phone, email FROM customers WHERE customer_id = :customer_id",
+    # Add-on N3 input: the order of own-damage intimations on one policy, as of the scenario date. Keys, dates and
+    # status only; reached through auth.ScopedReader.policy_claim_order, which re-checks the caller's grant.
+    "policy_claim_order": (
+        "SELECT claim_no, intimation_date, status FROM claims "
+        "WHERE policy_no = :policy_no AND intimation_date <= :as_of ORDER BY intimation_date, claim_no"
+    ),
+    # Staff aggregate: claims in one status (optionally one loss city) as of the scenario date. "stale" counts rows
+    # in scope whose status was last changed after the as-of date (or not dated): any such row makes the count unsafe.
+    "claim_count": (
+        "SELECT SUM(CASE WHEN status = :status AND last_updated <= :as_of THEN 1 ELSE 0 END) AS n, "
+        "SUM(CASE WHEN last_updated IS NULL OR last_updated > :as_of THEN 1 ELSE 0 END) AS stale "
+        "FROM claims WHERE intimation_date <= :as_of AND (:city IS NULL OR loss_city = :city)"
+    ),
     # Fail-closed gate input only: never projected into an answer (auth.ScopedReader.fraud_flag_for_gate).
     "claim_fraud_flag": "SELECT fraud_flag FROM claims WHERE claim_no = :claim_no",
     # --- Portal read-only queries (all named + parameterized; never select remarks or free-text) ---
@@ -246,6 +259,8 @@ QUERY_TABLES: dict[str, tuple[str, ...]] = {
     "claim_items": ("claim_items",),
     "payments_as_of": ("payments",),
     "surveys_as_of": ("surveys",),
+    "policy_claim_order": ("claims",),
+    "claim_count": ("claims",),
     "grievance": ("grievances",),
     "customer_contact": ("customers",),
 }

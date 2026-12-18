@@ -6,6 +6,7 @@ and never does arithmetic: the handbooks (workers) own all of that. Version bump
 from __future__ import annotations
 
 import re
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -21,12 +22,15 @@ TOPICS_BY_INTENT: dict[str, tuple[str, ...]] = {
     "policy_coverage": (
         "intimation_deadline", "settlement_time", "physical_survey_threshold", "cashless_network",
         "depreciation_rule", "consumables", "total_loss", "payout_order", "engine_water_damage",
-        "ncb_after_claim", "general",
+        "ncb_after_claim", "nil_depreciation", "engine_protect_cap", "towing_limit", "lost_rc", "customer_updates",
+        "photo_assessment_limit", "general",
     ),
-    "claim_status": ("claim_status", "payment_status", "payment_date", "survey_status", "contact_details"),
-    "payout": ("claim_payout",),
+    "claim_status": ("claim_status", "payment_status", "payment_date", "survey_status", "contact_details",
+                     "intimation_timeliness", "survey_requirement", "claim_file_document", "claim_count"),
+    "payout": ("claim_payout", "approval_authority"),
     "rate_lookup": ("depreciation_rate", "compulsory_deductible"),
-    "grievance": ("grievance_status", "grievance_acknowledgement", "grievance_resolution", "grievance_escalation"),
+    "grievance": ("grievance_status", "grievance_acknowledgement", "grievance_resolution", "grievance_escalation",
+                  "legal_advice"),
     "restricted": ("fraud_flag", "siu_report"),
     "action_request": ("none",),
     "out_of_scope": ("none",),
@@ -37,11 +41,15 @@ ALL_TOPICS: tuple[str, ...] = tuple(sorted({t for ts in TOPICS_BY_INTENT.values(
 Topic = Literal[
     "intimation_deadline", "settlement_time", "physical_survey_threshold", "cashless_network",
     "depreciation_rule", "consumables", "total_loss", "payout_order", "engine_water_damage",
-    "ncb_after_claim", "general", "claim_status", "payment_status", "payment_date", "survey_status", "contact_details",
-    "claim_payout", "depreciation_rate", "compulsory_deductible", "grievance_status",
-    "grievance_acknowledgement", "grievance_resolution", "grievance_escalation", "fraud_flag",
+    "ncb_after_claim", "nil_depreciation", "engine_protect_cap", "towing_limit", "lost_rc", "customer_updates",
+    "photo_assessment_limit", "general", "claim_status", "payment_status", "payment_date", "survey_status",
+    "contact_details", "intimation_timeliness", "survey_requirement", "claim_file_document", "claim_count",
+    "claim_payout", "approval_authority", "depreciation_rate", "compulsory_deductible", "grievance_status",
+    "grievance_acknowledgement", "grievance_resolution", "grievance_escalation", "legal_advice", "fraud_flag",
     "siu_report", "none",
 ]
+Document = Literal["fax", "chat", "field_note", "authorisation_letter", "survey_remarks", "recording", "labour_rate_card"]
+Subject = Literal["electric_vehicle", "aadhaar"]
 Material = Literal["plastic", "rubber", "nylon", "fibreglass", "glass", "metal", "tyre", "tube", "battery"]
 MissingField = Literal["claim_no", "policy_no", "grievance_id", "material", "topic"]
 PlannerName = Literal["rules", "glm", "minimax", "fake"]
@@ -63,6 +71,16 @@ class Scope(BaseModel):
     grievance_ids: tuple[str, ...] = ()
     wording_version: Literal["v3", "v4", "v5"] | None = None
     material: Material | None = None
+    # Extracted locally from the caller's own words, never by a model. Facts about a hypothetical, not identifiers.
+    policy_start: date | None = None          # "a policy that started on 16 December 2026", "starts today"
+    amount_inr: int | None = None             # "consumables worth Rs 6,800"
+    city: str | None = None                   # "inside Mumbai city", "near Pune"
+    status: Literal["referred", "settled", "approved", "assessed", "surveyed", "intimated", "rejected"] | None = None
+    document: Document | None = None          # a claim-file item named in the question
+    subject: Subject | None = None
+    today: bool = False                       # "current", "today", "now": the handbook reads it as the as-of date
+    on_date: date | None = None               # "on 20 August 2026": the day the question is about
+    garage_id: str | None = Field(default=None, pattern=r"^G-\d{3}$")  # "garage G-185"
 
     @model_validator(mode="after")
     def _ids_well_formed(self) -> "Scope":

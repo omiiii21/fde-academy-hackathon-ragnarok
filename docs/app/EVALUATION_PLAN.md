@@ -37,7 +37,7 @@ The planner only: `intent`, `topic` and `missing_fields` for the same question. 
 
 ## Fairness rules
 
-- Same frozen fixtures, same prompt version (`planner-prompt/1.1`), same output schema, temperature 0, same `max_tokens`, same timeout (`ASK_MODEL_TIMEOUT_S`), same network and time window.
+- Same frozen fixtures, same prompt version (`planner-prompt/1.2`), same output schema, temperature 0, same `max_tokens`, same timeout (`ASK_MODEL_TIMEOUT_S`), same network and time window.
 - Interleave arms (or alternate case order between runs) and run each arm 3 times. Report the median and a bootstrap 95% interval over cases. Drop one warm-up call per arm.
 - Provider routing: keep `provider.data_collection = "deny"` for both. Record the exact model ID and the date.
 - Small samples: with 12 cases, one case is 8 points. Don't declare a winner on a difference smaller than the interval.

@@ -1,11 +1,11 @@
 ---
 handbook: policy_coverage
-version: 1.0.0
+version: 1.1.0
 intents: [policy_coverage]
 roles: [customer, claims_executive, claims_manager]
 budget_s: 5
 ---
-# Handbook: policy & coverage (v1.0.0)
+# Handbook: policy & coverage (v1.1.0)
 
 **Answers:** what the governing wording says on one topic, quoting and citing the one clause that decides it.
 
@@ -24,4 +24,19 @@ budget_s: 5
 
 **Outcomes:** answered with `"<file>, clause <id>"` (plus `database: policies` when a policy row was read); `not_found` when the clause is missing, unreadable, quarantined or conflicting; clarification when the topic or policy is unclear.
 
-**Not in v1:** add-on rules beyond Engine Protect, endorsements, circular relaxations, FAQ or brochure claims (never authoritative).
+**Desk topics (v1.1):** each reads its own source and cites it.
+
+| Topic | Evidence | `value` |
+|---|---|---|
+| `nil_depreciation` | add-on N2 (+ Schedule A for the material) | `no` for tyres, tubes and batteries, else `yes` |
+| `engine_protect_cap` | add-on P1, P2 (staff also see manual 6.4 and 2.1) | `no`: no cap in the wording |
+| `consumables` with an amount | C4A of the wording for the policy start, K2, C4 | rupees (v5 caps at ₹5,000 per claim) |
+| `towing_limit` | manual 1.14 (Metro Cities), 7.3, Annexure C endorsements by date and status | rupees |
+| `lost_rc` | manual 3.4 | DigiLocker or certified copy |
+| `customer_updates` | SOP section 6, manual 14.3 | `48 hours` |
+| `photo_assessment_limit` | SOP section 4, Circular 43 paragraph 1, manual 4.6 and 4.7 | rupees |
+| `cashless_network` with a garage ID | network garage register (1 Nov 2026) changed by the weekly bulletins up to the day (manual 1.15, 12.1); a bulletin correction replaces the date it names | `yes` / `no` |
+
+Towing endorsements: E-05 (₹2,000 outside Metro Cities) applies only from 1 to 19 July 2026, as it was withdrawn on 20 July; E-07 (₹2,500) applies from 1 November 2026; E-09 (₹4,000 in Metro Cities) is only proposed and never applies. A towing question can name the loss date; later dates than the scenario date are `not_found`. A garage chronology that doesn't replay to the register's own state is `not_found`.
+
+**Not covered:** FAQ or brochure claims (never authoritative), draft or archived wordings, regional memos outside their region.

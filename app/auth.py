@@ -191,6 +191,25 @@ class ScopedReader:
         self._record("customer_contact", f"customers:{customer_id}")
         return project("customers", row, self.caller.role, own_record=own)
 
+    def policy_claim_order(self, policy_no: str) -> list[dict] | None:
+        """Claims on one policy intimated by the as-of date, oldest first: claim number, intimation date and status
+        only, for the Nil Depreciation claim count (add-on N3). None when the caller may not see the policy."""
+        row = self.db.fetch_one("policy_owner", policy_no=policy_no)
+        if row is None or (self.caller.is_customer and row["customer_id"] != self.caller.id):
+            return None
+        rows = self.db.fetch("policy_claim_order", policy_no=policy_no, as_of=self.as_of.isoformat())
+        self._record("policy_claim_order", f"claims:policy_no={policy_no}")
+        return rows
+
+    def claim_count(self, status: str, city: str | None) -> dict | None:
+        """Staff only: how many claims are in one status (optionally one loss city) as of the scenario date, and how
+        many in scope changed after it. A count, never rows. None for a customer."""
+        if self.caller.is_customer:
+            return None
+        row = self.db.fetch_one("claim_count", status=status, city=city, as_of=self.as_of.isoformat())
+        self._record("claim_count", f"claims:status={status}" + (f",loss_city={city}" if city else ""))
+        return row
+
     def fraud_flag_for_gate(self, claim_no: str) -> bool | None:
         """Whether a visible claim carries a fraud flag, for fail-closed payout checks only. Workers never put the
         value in an answer: for anyone but a manager they use the SOP 7 wording, 'under review by a manager'.

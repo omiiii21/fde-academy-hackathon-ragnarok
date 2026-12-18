@@ -42,7 +42,7 @@ const VOICE_REASONS = {
   no_speech_recognition: 'Web Speech recognition is not available here.',
   insecure_context: 'Mic requires localhost or HTTPS; typing works normally on WiFi HTTP.',
   on_device_not_supported: 'On-device recognition requires Chrome 139+; typing stays active.',
-  on_device_model_not_installed: 'On-device speech pack is not installed; typing stays active.',
+  on_device_model_not_installed: 'On-device speech pack is not downloaded in this browser yet. Click "Install speech pack" to enable the mic locally.',
   on_device_unavailable: 'On-device English recognition is unavailable here.',
   no_speech_synthesis: 'Browser speech synthesis unavailable.',
   no_on_device_voice: 'No local on-device voice found.',
@@ -172,6 +172,7 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
   const voiceBar = document.getElementById('chat-voice-bar');
   const talkBtn = document.getElementById('chat-talk-btn');
   const stopBtn = document.getElementById('chat-stop-btn');
+  const installVoiceBtn = document.getElementById('chat-install-voice-btn');
   const voiceBadge = document.getElementById('chat-voice-badge');
   const voiceDetail = document.getElementById('chat-voice-detail');
   const caption = document.getElementById('chat-caption');
@@ -206,6 +207,7 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
   let isDocked = false;
   let isBusy = false;
   let holding = false;
+  let downloadableLangs = [];
 
   const portalAsk = async (request, { signal } = {}) => {
     lastMeta = null;
@@ -629,10 +631,40 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
     scrollToBottom(true);
   }
 
+  function speechRecognitionClass() {
+    return globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition || null;
+  }
+
+  async function refreshDownloadableLangs(SR) {
+    const found = [];
+    if (typeof SR?.available !== 'function') return found;
+    // Check en-US first as the broadest on-device pack across Chromium/Brave, plus en-IN & en-GB
+    for (const lang of ['en-US', 'en-IN', 'en-GB']) {
+      try {
+        const st = await SR.available({ langs: [lang], processLocally: true });
+        if (st === 'downloadable' || st === 'downloading') found.push(lang);
+      } catch { /* ignore unsupported locale */ }
+    }
+    downloadableLangs = found;
+    return found;
+  }
+
   function renderVoiceCaps(c) {
     const vIn = c.input === 'voice';
     const vOut = c.output === 'speech';
+    const SR = speechRecognitionClass();
+    const canInstallPack = !vIn
+      && c.inputReason === 'on_device_model_not_installed'
+      && typeof SR?.install === 'function';
     talkBtn.disabled = !vIn;
+    installVoiceBtn.hidden = !canInstallPack;
+    if (canInstallPack) {
+      installVoiceBtn.disabled = false;
+      installVoiceBtn.textContent = 'Install speech pack';
+      refreshDownloadableLangs(SR);
+    } else {
+      downloadableLangs = [];
+    }
     voiceToggle.setAttribute('aria-pressed', String(vIn || vOut));
     voiceBadge.textContent = vIn && vOut ? 'Voice in & out' : vIn ? 'Voice in' : vOut ? 'Voice out' : 'Text only';
     if (c.inputReason === 'voice_off' && c.outputReason === 'voice_off') {
@@ -793,9 +825,51 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
     input.focus();
   });
 
+  installVoiceBtn.addEventListener('click', async () => {
+    const SR = speechRecognitionClass();
+    if (typeof SR?.install !== 'function') return;
+    const targets = downloadableLangs.length ? [...downloadableLangs] : ['en-US', 'en-IN', 'en-GB'];
+    installVoiceBtn.disabled = true;
+    installVoiceBtn.textContent = 'Installing…';
+    voiceDetail.textContent = `Requesting on-device speech pack (${targets[0]}) from this browser…`;
+    let installed = false;
+    // Call SR.install synchronously on the first target to preserve the browser's user-activation gesture
+    for (const lang of targets) {
+      try {
+        const ok = await SR.install({ langs: [lang], processLocally: true });
+        if (ok) {
+          installed = true;
+          break;
+        }
+        if (typeof SR.available === 'function') {
+          const after = await SR.available({ langs: [lang], processLocally: true });
+          if (after === 'available') {
+            installed = true;
+            break;
+          }
+        }
+      } catch {
+        // try next English variant supported by this browser
+      }
+    }
+    const caps = await controller.enableVoice();
+    if (caps.input === 'voice') {
+      installVoiceBtn.hidden = true;
+      statusEl.textContent = 'On-device speech pack ready.';
+      return;
+    }
+    installVoiceBtn.hidden = false;
+    installVoiceBtn.disabled = false;
+    installVoiceBtn.textContent = installed ? 'Check again' : 'Retry install';
+    voiceDetail.textContent = installed
+      ? 'Speech pack is still finishing in the background. Click "Check again" in a moment.'
+      : 'Brave/browser could not download the on-device speech pack (it may require Brave Components / Shields permission, or use Chrome where it is already installed). Typing still works.';
+  });
+
   voiceToggle.addEventListener('click', async () => {
     if (!voiceBar.hidden) {
       controller.disableVoice();
+      installVoiceBtn.hidden = true;
       voiceBar.hidden = true;
       return;
     }

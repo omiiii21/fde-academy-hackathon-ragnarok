@@ -80,6 +80,14 @@ const SPECIMENS = {
 function claimAskConfig(claim, isCustomer) {
   const st = String(claim?.status || '').toLowerCase();
   const cno = claim?.claim_no || '';
+  if (claim?.source === 'portal_intake' || cno.startsWith('IN-')) {
+    const wv = claim?.wording_version || 'v5';
+    return {
+      label: `Ask Wording ${wv} Rules`,
+      shortLabel: 'Rules',
+      question: `What is the claim intimation deadline under wording ${wv}?`,
+    };
+  }
   if (PAYOUT_ELIGIBLE_STATUSES.has(st)) {
     return {
       label: 'Verify Payout',
@@ -290,6 +298,7 @@ const heroErr = document.getElementById('hero-lookup-error');
 
 const loginForm = document.getElementById('login-form');
 const loginInput = document.getElementById('login-identifier');
+const loginPassword = document.getElementById('login-password');
 const loginLabel = document.getElementById('login-id-label');
 const loginHint = document.getElementById('login-id-hint');
 const loginSubmit = document.getElementById('login-submit');
@@ -297,6 +306,20 @@ const loginServerError = document.getElementById('login-server-error');
 const segCustomer = document.getElementById('seg-customer');
 const segStaff = document.getElementById('seg-staff');
 const demoListEl = document.getElementById('demo-account-list');
+
+const tabSignin = document.getElementById('tab-signin');
+const tabRegister = document.getElementById('tab-register');
+const panelSignin = document.getElementById('panel-signin');
+const panelRegister = document.getElementById('panel-register');
+const registerForm = document.getElementById('register-form');
+const regName = document.getElementById('reg-name');
+const regEmail = document.getElementById('reg-email');
+const regPassword = document.getElementById('reg-password');
+const regCity = document.getElementById('reg-city');
+const regPhone = document.getElementById('reg-phone');
+const regPrefill = document.getElementById('reg-prefill');
+const registerSubmit = document.getElementById('register-submit');
+const registerServerError = document.getElementById('register-server-error');
 
 const sidebar = document.getElementById('app-sidebar');
 const sidebarNav = document.getElementById('sidebar-nav');
@@ -311,21 +334,54 @@ const claimDialogTitle = document.getElementById('claim-dialog-title');
 const claimDialogBody = document.getElementById('claim-dialog-body');
 const dialogAskBtn = document.getElementById('dialog-ask-btn');
 
+const vehicleDialog = document.getElementById('vehicle-dialog');
+const vehicleForm = document.getElementById('vehicle-form');
+const vehicleSubmit = document.getElementById('vehicle-submit');
+const vehicleServerError = document.getElementById('vehicle-server-error');
+
+const raiseClaimDialog = document.getElementById('raise-claim-dialog');
+const raiseClaimForm = document.getElementById('raise-claim-form');
+const clmPolicySel = document.getElementById('clm-policy');
+const clmLossDate = document.getElementById('clm-loss-date');
+const clmCause = document.getElementById('clm-cause');
+const clmCity = document.getElementById('clm-city');
+const clmMode = document.getElementById('clm-mode');
+const clmGarage = document.getElementById('clm-garage');
+const clmEstimate = document.getElementById('clm-estimate');
+const clmSummary = document.getElementById('clm-summary');
+const clmRulePreview = document.getElementById('clm-rule-preview');
+const raiseClaimError = document.getElementById('raise-claim-error');
+const raiseClaimSubmit = document.getElementById('raise-claim-submit');
+
 let activeUser = null;
 let activeDashboard = null;
+let activeNavApi = null;
 let demoAccountsByRole = {};
 let dialogClaimNo = null;
-let dialogClaimStatus = '';
+let dialogClaimMeta = null;
 
 const chatbot = createPortalChatbot({ onOpenClaim: (claimNo) => openClaimDialog(claimNo) });
 
-function showView(name, { roleHint = null } = {}) {
+function setAuthTab(tab) {
+  const isReg = tab === 'register';
+  tabSignin.setAttribute('aria-selected', String(!isReg));
+  tabRegister.setAttribute('aria-selected', String(isReg));
+  panelSignin.hidden = isReg;
+  panelRegister.hidden = !isReg;
+  loginServerError.hidden = true;
+  registerServerError.hidden = true;
+  if (isReg) regName.focus();
+  else loginInput.focus();
+}
+
+function showView(name, { roleHint = null, authTab = 'signin' } = {}) {
   for (const [k, node] of Object.entries(views)) node.hidden = k !== name;
   window.scrollTo({ top: 0, behavior: 'instant' });
   if (name === 'login') {
     loginServerError.hidden = true;
+    registerServerError.hidden = true;
     setLoginSegment(roleHint === 'staff' ? 'staff' : 'customer');
-    loginInput.focus();
+    setAuthTab(authTab);
   }
 }
 
@@ -426,7 +482,7 @@ async function loadDemoAccounts() {
 
 // --- Auth Flow --------------------------------------------------------------------------------------------
 
-async function performLogin(identifier, { fromHero = false } = {}) {
+async function performLogin(identifier, { fromHero = false, password = '' } = {}) {
   loginServerError.hidden = true;
   heroErr.hidden = true;
   if (fromHero) {
@@ -437,44 +493,95 @@ async function performLogin(identifier, { fromHero = false } = {}) {
     loginSubmit.textContent = 'Verifying…';
   }
   try {
+    const body = { identifier: identifier.trim() };
+    if (password) body.password = password;
     const { user } = await apiJson('/api/portal/login', {
       method: 'POST',
-      body: JSON.stringify({ identifier: identifier.trim() }),
+      body: JSON.stringify(body),
     });
     activeUser = user;
+    loginPassword.value = '';
     await openAuthenticatedPortal();
   } catch (err) {
     if (fromHero) {
-      heroErr.textContent = err.message;
-      heroErr.hidden = false;
-      heroInput.focus();
+      if (String(err.message || '').toLowerCase().includes('password')) {
+        showView('login', { authTab: 'signin' });
+        loginInput.value = identifier.trim();
+        loginServerError.textContent = err.message;
+        loginServerError.hidden = false;
+        loginPassword.focus();
+      } else {
+        heroErr.textContent = err.message;
+        heroErr.hidden = false;
+        heroInput.focus();
+      }
     } else {
       loginServerError.textContent = err.message;
       loginServerError.hidden = false;
-      loginInput.focus();
+      if (String(err.message || '').toLowerCase().includes('password')) loginPassword.focus();
+      else loginInput.focus();
     }
   } finally {
     heroBtn.disabled = false;
     heroBtn.textContent = 'Open Portal →';
     loginSubmit.disabled = false;
-    loginSubmit.textContent = 'Continue to Portal';
+    loginSubmit.textContent = 'Sign in to Portal';
   }
 }
 
-async function openAuthenticatedPortal() {
+async function performRegister() {
+  registerServerError.hidden = true;
+  registerSubmit.disabled = true;
+  registerSubmit.textContent = 'Creating account…';
+  try {
+    const { user } = await apiJson('/api/portal/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        full_name: regName.value.trim(),
+        email: regEmail.value.trim(),
+        password: regPassword.value,
+        city: regCity.value,
+        phone: regPhone.value.trim(),
+        prefill_demo: regPrefill.checked,
+      }),
+    });
+    activeUser = user;
+    registerForm.reset();
+    regPrefill.checked = true;
+    await openAuthenticatedPortal();
+  } catch (err) {
+    registerServerError.textContent = err.message;
+    registerServerError.hidden = false;
+  } finally {
+    registerSubmit.disabled = false;
+    registerSubmit.textContent = 'Create account';
+  }
+}
+
+async function openAuthenticatedPortal({ sectionId = null } = {}) {
   activeDashboard = await apiJson('/api/portal/dashboard');
   renderSidebarChrome(activeUser, activeDashboard.as_of);
-  buildRoleWorkspace(activeUser, activeDashboard);
+  activeNavApi = buildRoleWorkspace(activeUser, activeDashboard);
+  if (sectionId && activeNavApi) activeNavApi.selectSection(sectionId);
   chatbot.setSession(activeUser, activeDashboard.prompts || [], { asOf: activeDashboard.as_of });
   showView('app');
+}
+
+async function refreshDashboard(sectionId = null) {
+  if (!activeUser) return;
+  activeDashboard = await apiJson('/api/portal/dashboard');
+  activeNavApi = buildRoleWorkspace(activeUser, activeDashboard);
+  if (sectionId && activeNavApi) activeNavApi.selectSection(sectionId);
 }
 
 async function handleLogout({ goToLogin = false } = {}) {
   try { await apiJson('/api/portal/logout', { method: 'POST' }); } catch { /* ignore */ }
   activeUser = null;
   activeDashboard = null;
+  activeNavApi = null;
   chatbot.clearSession();
   loginInput.value = '';
+  loginPassword.value = '';
   heroInput.value = '';
   sidebar.classList.remove('is-open');
   showView(goToLogin ? 'login' : 'landing');
@@ -782,7 +889,7 @@ function buildRoleWorkspace(user, dash) {
         ], true),
       },
     ]);
-    return;
+    return navApi;
   }
 
   if (user.role === 'claims_manager') {
@@ -834,7 +941,7 @@ function buildRoleWorkspace(user, dash) {
         render: () => renderStaffDirectoryPanel(dash.staff),
       },
     ]);
-    return;
+    return navApi;
   }
 
   // Claims Executive Desk
@@ -873,6 +980,7 @@ function buildRoleWorkspace(user, dash) {
       ], false),
     },
   ]);
+  return navApi;
 }
 
 // --- Customer Views ---------------------------------------------------------------------------------------
@@ -887,6 +995,28 @@ function renderCustomerOverview(user, dash, goTo) {
     { label: 'Claims Filed', value: fmtNum(k.total_claims), sub: `${k.open_claims} in progress`, tone: k.open_claims ? 'warn' : '' },
     { label: 'Total Settled', value: fmtINR(k.total_paid), sub: `Disbursed as of ${dash.as_of}`, tone: 'ok' },
   ]));
+
+  if (user.account_type === 'portal_registered') {
+    const banner = el('section', 'welcome-strip');
+    const copy = el('div');
+    copy.append(
+      el('h2', '', dash.linked_customer_id ? 'Starter LaneSure portfolio linked for live RAG' : 'Your fresh LaneSure account is ready'),
+      el('p', '', dash.linked_customer_id
+        ? `You can ask the Claims Assistant about your linked policies & payouts right away, or register your own vehicles and raise new claim intakes below.`
+        : `Add your first private car to activate Wording v5 cover, or open the Claims Assistant to ask about LaneSure rules, depreciation, and grievance SLAs.`),
+    );
+    const acts = el('div', 'welcome-actions');
+    const addV = el('button', 'btn btn-cta btn-sm', '+ Add Vehicle');
+    addV.type = 'button';
+    addV.addEventListener('click', () => openVehicleDialog());
+    const raiseC = el('button', 'btn btn-outline btn-sm', '+ Raise a Claim');
+    raiseC.type = 'button';
+    raiseC.disabled = !dash.policies.length;
+    raiseC.addEventListener('click', () => openRaiseClaimDialog());
+    acts.append(addV, raiseC);
+    banner.append(copy, acts);
+    frag.append(banner);
+  }
 
   // Asymmetric 2-Column Overview Grid (Primary Work Left + Account/Payments Rail Right)
   const grid = el('div', 'dash-grid-main');
@@ -944,10 +1074,19 @@ function renderCustomerOverview(user, dash, goTo) {
   polHeader.style.padding = '0';
   polHeader.style.borderBottom = '0';
   polHeader.append(el('h3', 'panel-title', `Covered Vehicles (${dash.policies.length})`));
-  const viewClaimsLink = el('button', 'text-link', `View all ${dash.claims.length} claims →`);
+  const polActs = el('div', 'action-bar-inline');
+  const addVehBtn = el('button', 'btn btn-outline btn-xs', '+ Add Vehicle');
+  addVehBtn.type = 'button';
+  addVehBtn.addEventListener('click', () => openVehicleDialog());
+  const raiseBtn = el('button', 'btn btn-brand btn-xs', '+ Raise a Claim');
+  raiseBtn.type = 'button';
+  raiseBtn.disabled = !dash.policies.length;
+  raiseBtn.addEventListener('click', () => openRaiseClaimDialog());
+  const viewClaimsLink = el('button', 'text-link', `All claims (${dash.claims.length}) →`);
   viewClaimsLink.type = 'button';
   viewClaimsLink.addEventListener('click', () => goTo('claims'));
-  polHeader.append(viewClaimsLink);
+  polActs.append(addVehBtn, raiseBtn, viewClaimsLink);
+  polHeader.append(polActs);
   mainCol.append(polHeader, renderCustomerPoliciesGrid(dash.policies));
 
   // Right Rail 1: Verified Account Summary
@@ -1027,13 +1166,40 @@ function renderCustomerOverview(user, dash, goTo) {
 function renderCustomerPoliciesView(policies) {
   const frag = document.createDocumentFragment();
   const note = el('section', 'surface-panel');
-  note.append(el('div', 'notice-strip info', 'Wording Governance: Each policy strictly follows the contract version active on its start date (v3 before 1 Oct 2026 · v4 Oct 1–Dec 14 · v5 from 15 Dec 2026).'));
+  const head = el('div', 'panel-head');
+  const left = el('div');
+  left.append(
+    el('h3', 'panel-title', 'Motor Policy Schedule'),
+    el('p', 'panel-sub', 'Each policy follows the contract wording active on its start date (v3 < 1 Oct 2026 · v4 Oct 1–Dec 14 · v5 from 15 Dec 2026).'),
+  );
+  const acts = el('div', 'action-bar-inline');
+  const addBtn = el('button', 'btn btn-cta btn-xs', '+ Add Vehicle');
+  addBtn.type = 'button';
+  addBtn.addEventListener('click', () => openVehicleDialog());
+  const raiseBtn = el('button', 'btn btn-outline btn-xs', '+ Raise a Claim');
+  raiseBtn.type = 'button';
+  raiseBtn.disabled = !policies.length;
+  raiseBtn.addEventListener('click', () => openRaiseClaimDialog());
+  acts.append(addBtn, raiseBtn);
+  head.append(left, acts);
+  note.append(head);
   frag.append(note, renderCustomerPoliciesGrid(policies));
   return frag;
 }
 
 function renderCustomerPoliciesGrid(policies) {
-  if (!policies.length) return el('p', 'muted-sm', 'No active policies found on this account.');
+  if (!policies.length) {
+    const empty = el('section', 'surface-panel');
+    const pad = el('div', 'surface-panel-pad');
+    pad.append(el('p', 'muted-sm', 'No vehicles registered on this account yet. Add a private car to activate Wording v5 coverage and file claim intakes.'));
+    const btn = el('button', 'btn btn-cta btn-sm', '+ Add Your First Vehicle');
+    btn.type = 'button';
+    btn.style.marginTop = '12px';
+    btn.addEventListener('click', () => openVehicleDialog());
+    pad.append(btn);
+    empty.append(pad);
+    return empty;
+  }
   const grid = el('div', 'policy-grid');
   for (const p of policies) {
     const card = el('article', 'policy-doc');
@@ -1043,7 +1209,12 @@ function renderCustomerPoliciesGrid(policies) {
     left.append(el('h3', 'policy-vehicle', `${p.make} ${p.model}`), el('p', 'policy-no', p.policy_no));
     const right = el('div', 'cell-stack');
     right.style.alignItems = 'flex-end';
-    right.append(el('span', 'status-pill status-active', 'Active'), el('span', 'meta-tag neutral mono', `Wording ${p.wording_version}`));
+    right.append(
+      p.source === 'portal_self_service'
+        ? el('span', 'portal-source-tag', 'Self-Registered')
+        : el('span', 'status-pill status-active', 'Active'),
+      el('span', 'meta-tag neutral mono', `Wording ${p.wording_version}`),
+    );
     if (typeof p.days_remaining === 'number') {
       const exp = el('span', `expiry-meta${p.days_remaining <= 45 ? ' soon' : ''}`, p.days_remaining >= 0 ? `${p.days_remaining}d left` : 'Expired');
       right.append(exp);
@@ -1073,12 +1244,20 @@ function renderCustomerPoliciesGrid(policies) {
     } else {
       tags.append(el('span', 'meta-tag neutral', 'Standard Cover'));
     }
-    const link = el('button', 'text-link', 'Check intimation deadline →');
+    const footActs = el('div', 'action-bar-inline');
+    const claimBtn = el('button', 'btn btn-outline btn-xs', 'Raise claim');
+    claimBtn.type = 'button';
+    claimBtn.addEventListener('click', () => openRaiseClaimDialog(p.policy_no));
+    const link = el('button', 'text-link', 'Intimation rule →');
     link.type = 'button';
     link.addEventListener('click', () => {
-      chatbot.askQuestion(`What is the intimation deadline under my policy ${p.policy_no}?`, { autoSend: true });
+      const q = p.source === 'portal_self_service'
+        ? `What is the claim intimation deadline under wording ${p.wording_version || 'v5'}?`
+        : `What is the intimation deadline under my policy ${p.policy_no}?`;
+      chatbot.askQuestion(q, { autoSend: true });
     });
-    foot.append(tags, link);
+    footActs.append(claimBtn, link);
+    foot.append(tags, footActs);
     card.append(foot);
     grid.append(card);
   }
@@ -1090,6 +1269,13 @@ function renderCustomerClaimsPanel(claims, asOf = '2026-12-18') {
   if (!claims.length) {
     const pad = el('div', 'surface-panel-pad');
     pad.append(el('p', 'muted-sm', `No claims recorded on your account as of ${asOf}.`));
+    if (activeDashboard?.policies?.length) {
+      const btn = el('button', 'btn btn-cta btn-sm', '+ Raise a Claim');
+      btn.type = 'button';
+      btn.style.marginTop = '12px';
+      btn.addEventListener('click', () => openRaiseClaimDialog());
+      pad.append(btn);
+    }
     panel.append(pad);
     return panel;
   }
@@ -1110,7 +1296,15 @@ function renderCustomerClaimsPanel(claims, asOf = '2026-12-18') {
     btns.push(b);
     chips.append(b);
   }
-  toolbar.append(chips, el('span', 'muted-sm', `${claims.length} total on your account`));
+  const rightTools = el('div', 'action-bar-inline');
+  rightTools.append(el('span', 'muted-sm', `${claims.length} total`));
+  if (activeDashboard?.policies?.length) {
+    const raiseBtn = el('button', 'btn btn-cta btn-xs', '+ Raise a Claim');
+    raiseBtn.type = 'button';
+    raiseBtn.addEventListener('click', () => openRaiseClaimDialog());
+    rightTools.append(raiseBtn);
+  }
+  toolbar.append(chips, rightTools);
   panel.append(toolbar);
 
   const host = el('div');
@@ -1158,7 +1352,11 @@ function renderCustomerClaimsPanel(claims, asOf = '2026-12-18') {
       ls.append(el('span', 'mono', `${c.loss_date} · ${fmtCause(c.cause)}`), el('span', 'cell-sub', c.garage_name ? `${c.garage_name} (${c.loss_city})` : c.loss_city));
       tdLoss.append(ls); tr.append(tdLoss);
 
-      const tdSt = el('td'); tdSt.dataset.label = 'Status'; tdSt.append(statusPill(c.status)); tr.append(tdSt);
+      const tdSt = el('td'); tdSt.dataset.label = 'Status';
+      const stCell = el('div', 'cell-stack');
+      stCell.append(statusPill(c.status));
+      if (c.source === 'portal_intake') stCell.append(el('span', 'portal-source-tag', 'Portal Intake'));
+      tdSt.append(stCell); tr.append(tdSt);
       const tdEst = el('td', 'num', fmtINR(c.estimate_amount)); tdEst.dataset.label = 'Estimate'; tr.append(tdEst);
       const tdPay = el('td', 'num', c.paid_as_of ? fmtINR(c.paid_as_of) : fmtINR(c.payable_amount)); tdPay.dataset.label = 'Payable / Paid'; tr.append(tdPay);
 
@@ -1532,6 +1730,7 @@ function renderStaffClaimsPanel(allRows, {
       const tdSt = el('td'); tdSt.dataset.label = 'Status';
       const stStack = el('div', 'cell-stack');
       stStack.append(statusPill(r.status));
+      if (r.source === 'portal_intake') stStack.append(el('span', 'portal-source-tag', 'Portal Intake'));
       if (isManager && r.fraud_flag) stStack.append(el('span', 'status-pill status-fraud', 'Fraud flag'));
       tdSt.append(stStack); tr.append(tdSt);
 
@@ -1752,7 +1951,7 @@ function renderStaffDirectoryPanel(staff) {
 
 async function openClaimDialog(claimNo) {
   dialogClaimNo = claimNo;
-  dialogClaimStatus = '';
+  dialogClaimMeta = null;
   dialogAskBtn.textContent = 'Ask Assistant about this claim';
   claimDialogTitle.textContent = `Claim ${claimNo}`;
   claimDialogBody.replaceChildren(el('p', 'muted-sm', 'Loading role-scoped claim dossier…'));
@@ -1761,13 +1960,19 @@ async function openClaimDialog(claimNo) {
   try {
     const d = await apiJson(`/api/portal/claims/${encodeURIComponent(claimNo)}`);
     claimDialogBody.replaceChildren();
-    const { claim, policy, items, surveys, payments, contact, garage } = d;
-    dialogClaimStatus = (claim.status || '').toLowerCase();
-    const askCfg = claimAskConfig(claim, activeUser?.role === 'customer');
+    const { claim, policy, items, surveys, payments, contact, garage, guidance } = d;
+    dialogClaimMeta = {
+      claim_no: claim.claim_no,
+      status: (claim.status || '').toLowerCase(),
+      source: claim.source || 'seeded',
+      wording_version: policy?.wording_version || 'v5',
+    };
+    const askCfg = claimAskConfig(dialogClaimMeta, activeUser?.role === 'customer');
     dialogAskBtn.textContent = `${askCfg.label} with Assistant`;
 
     const badgeRow = el('div', 'dossier-badges');
     badgeRow.append(statusPill(claim.status));
+    if (claim.source === 'portal_intake') badgeRow.append(el('span', 'portal-source-tag', 'Portal Intake'));
     if (claim.mode) badgeRow.append(el('span', 'meta-tag neutral', claim.mode));
     if (policy?.wording_version) badgeRow.append(el('span', 'meta-tag mono', `Wording ${policy.wording_version}`));
     if ('fraud_flag' in claim && claim.fraud_flag) badgeRow.append(el('span', 'status-pill status-fraud', 'Fraud Review Flagged'));
@@ -1792,16 +1997,34 @@ async function openClaimDialog(claimNo) {
       ['IDV · Vol. Deductible', policy ? `${fmtINR(policy.idv)} · ${fmtINR(policy.voluntary_deductible)}` : '—'],
       ['Add-ons', policy?.addons ? policy.addons : 'None'],
       ['Workshop', garage ? `${garage.name} (${garage.garage_id}, ${garage.city})` : (claim.garage_id || '—')],
-      ['Contact on File', contact ? `${contact.phone} · ${contact.email}` : '—'],
+      ['Contact on File', contact ? `${contact.phone || '—'} · ${contact.email || '—'}` : '—'],
     ];
     if (claim.approver_id) pairs.push(['Approver ID', claim.approver_id]);
     if (claim.rejection_reason) pairs.push(['Rejection Reason', claim.rejection_reason]);
+    if (claim.incident_summary) pairs.push(['Incident Notes', claim.incident_summary]);
     for (const [k, v] of pairs) {
       const box = el('div');
       box.append(el('dt', '', k), el('dd', '', String(v ?? '—')));
       grid.append(box);
     }
     claimDialogBody.append(grid);
+
+    if (guidance) {
+      const gSec = el('section');
+      gSec.append(el('h2', 'detail-h', 'Applicable LaneSure Desk Rules'));
+      const gGrid = el('dl', 'detail-grid');
+      for (const [k, v] of [
+        ['Intimation Window', guidance.intimation_rule],
+        ['Survey Requirement', guidance.survey_rule],
+        ['Approval Authority', guidance.approval_tier],
+      ]) {
+        const box = el('div');
+        box.append(el('dt', '', k), el('dd', '', v));
+        gGrid.append(box);
+      }
+      gSec.append(gGrid);
+      claimDialogBody.append(gSec);
+    }
 
     const itemsSec = el('section');
     itemsSec.append(el('h2', 'detail-h', `Assessed Parts & Labour (${items.length})`));
@@ -1853,23 +2076,188 @@ async function openClaimDialog(claimNo) {
 }
 
 dialogAskBtn.addEventListener('click', () => {
-  const cno = dialogClaimNo;
-  const st = dialogClaimStatus;
+  const meta = dialogClaimMeta || (dialogClaimNo ? { claim_no: dialogClaimNo, status: '' } : null);
   claimDialog.close();
-  if (cno) {
-    const askCfg = claimAskConfig({ claim_no: cno, status: st }, activeUser?.role === 'customer');
+  if (meta) {
+    const askCfg = claimAskConfig(meta, activeUser?.role === 'customer');
     chatbot.askQuestion(askCfg.question, { autoSend: true });
+  }
+});
+
+// --- Self-Service Add Vehicle & Raise Claim Modals --------------------------------------------------------
+
+function openVehicleDialog() {
+  vehicleServerError.hidden = true;
+  vehicleForm.reset();
+  vehicleDialog.showModal();
+  document.getElementById('veh-make').focus();
+}
+
+function populateGarageSelect(city) {
+  const garages = activeDashboard?.garages || [];
+  clmGarage.replaceChildren();
+  const none = el('option', '', 'Not decided yet (assign later)');
+  none.value = '';
+  clmGarage.append(none);
+  const sorted = [...garages].sort((a, b) => {
+    const aMatch = a.city.toLowerCase() === String(city || '').toLowerCase() ? 0 : 1;
+    const bMatch = b.city.toLowerCase() === String(city || '').toLowerCase() ? 0 : 1;
+    if (aMatch !== bMatch) return aMatch - bMatch;
+    return `${a.city} ${a.name}`.localeCompare(`${b.city} ${b.name}`);
+  });
+  for (const g of sorted) {
+    const opt = el('option', '', `${g.city} — ${g.name} (${g.garage_id})`);
+    opt.value = g.garage_id;
+    clmGarage.append(opt);
+  }
+}
+
+function updateClaimRulePreview() {
+  const est = Number(clmEstimate.value || 0);
+  const cause = clmCause.value;
+  const survey = cause === 'collision'
+    ? (est <= 60000 ? 'Photo assessment eligible (≤ ₹60,000 collision, Circular LS/CL/2026/43)' : 'Physical survey required (> ₹60,000 collision, Circular LS/CL/2026/43)')
+    : (est <= 50000 ? 'Photo assessment threshold ₹50,000 (SOP §4)' : 'Physical survey required (> ₹50,000 flood, SOP §4)');
+  const auth = est > 500000
+    ? 'Head of Claims (> ₹5,00,000)'
+    : est > 150000
+      ? 'Claims Manager (> ₹1,50,000)'
+      : 'Claims Executive (≤ ₹1,50,000)';
+  clmRulePreview.textContent = `Live Desk Rule Preview: ${survey} · Approval tier: ${auth} (SOP §5). Stored as Portal Intake.`;
+}
+
+function openRaiseClaimDialog(preselectPolicyNo = null) {
+  const policies = activeDashboard?.policies || [];
+  if (!policies.length) {
+    openVehicleDialog();
+    return;
+  }
+  raiseClaimError.hidden = true;
+  raiseClaimForm.reset();
+  clmLossDate.value = activeDashboard?.as_of || '2026-12-18';
+  clmLossDate.max = activeDashboard?.as_of || '2026-12-18';
+  if (activeUser?.city && [...clmCity.options].some((o) => o.value === activeUser.city)) {
+    clmCity.value = activeUser.city;
+  }
+  clmPolicySel.replaceChildren();
+  for (const p of policies) {
+    const label = `${p.make} ${p.model}${p.registration_no ? ` (${p.registration_no})` : ''} — ${p.policy_no} · Wording ${p.wording_version}`;
+    const opt = el('option', '', label);
+    opt.value = p.policy_no;
+    if (preselectPolicyNo && p.policy_no === preselectPolicyNo) opt.selected = true;
+    clmPolicySel.append(opt);
+  }
+  populateGarageSelect(clmCity.value);
+  updateClaimRulePreview();
+  raiseClaimDialog.showModal();
+  clmPolicySel.focus();
+}
+
+clmCity.addEventListener('change', () => populateGarageSelect(clmCity.value));
+clmCause.addEventListener('change', updateClaimRulePreview);
+clmEstimate.addEventListener('input', updateClaimRulePreview);
+
+vehicleForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  vehicleServerError.hidden = true;
+  if (!vehicleForm.checkValidity()) {
+    vehicleForm.reportValidity();
+    return;
+  }
+  const addons = [...vehicleForm.querySelectorAll('input[name="addons"]:checked')].map((i) => i.value);
+  vehicleSubmit.disabled = true;
+  vehicleSubmit.textContent = 'Saving…';
+  try {
+    await apiJson('/api/portal/vehicles', {
+      method: 'POST',
+      body: JSON.stringify({
+        make: document.getElementById('veh-make').value.trim(),
+        model: document.getElementById('veh-model').value.trim(),
+        registration_no: document.getElementById('veh-reg-no').value.trim().toUpperCase(),
+        registration_date: document.getElementById('veh-reg-date').value,
+        engine_cc: Number(document.getElementById('veh-cc').value),
+        idv: Number(document.getElementById('veh-idv').value),
+        voluntary_deductible: Number(document.getElementById('veh-deductible').value),
+        addons,
+      }),
+    });
+    vehicleDialog.close();
+    await refreshDashboard('policies');
+  } catch (err) {
+    vehicleServerError.textContent = err.message;
+    vehicleServerError.hidden = false;
+  } finally {
+    vehicleSubmit.disabled = false;
+    vehicleSubmit.textContent = 'Save Vehicle & Policy';
+  }
+});
+
+raiseClaimForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  raiseClaimError.hidden = true;
+  if (!raiseClaimForm.checkValidity()) {
+    raiseClaimForm.reportValidity();
+    return;
+  }
+  raiseClaimSubmit.disabled = true;
+  raiseClaimSubmit.textContent = 'Submitting…';
+  try {
+    const res = await apiJson('/api/portal/claims', {
+      method: 'POST',
+      body: JSON.stringify({
+        policy_no: clmPolicySel.value,
+        loss_date: clmLossDate.value,
+        cause: clmCause.value,
+        loss_city: clmCity.value,
+        mode: clmMode.value,
+        garage_id: clmGarage.value,
+        estimate_amount: Number(clmEstimate.value),
+        incident_summary: clmSummary.value.trim(),
+      }),
+    });
+    raiseClaimDialog.close();
+    await refreshDashboard('claims');
+    if (res.claim?.claim_no) openClaimDialog(res.claim.claim_no);
+  } catch (err) {
+    raiseClaimError.textContent = err.message;
+    raiseClaimError.hidden = false;
+  } finally {
+    raiseClaimSubmit.disabled = false;
+    raiseClaimSubmit.textContent = 'Submit Claim Intake';
   }
 });
 
 // --- Event Wiring & Boot ----------------------------------------------------------------------------------
 
 document.querySelectorAll('[data-action="open-login"]').forEach((btn) => {
-  btn.addEventListener('click', () => showView('login', { roleHint: btn.dataset.roleHint || null }));
+  btn.addEventListener('click', () => showView('login', { roleHint: btn.dataset.roleHint || null, authTab: 'signin' }));
+});
+document.querySelectorAll('[data-action="open-register"]').forEach((btn) => {
+  btn.addEventListener('click', () => showView('login', { authTab: 'register' }));
 });
 document.querySelectorAll('[data-action="go-landing"]').forEach((btn) => {
   btn.addEventListener('click', () => showView('landing'));
 });
+document.querySelectorAll('[data-close-dialog]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const dlg = document.getElementById(btn.dataset.closeDialog);
+    if (dlg?.open) dlg.close();
+  });
+});
+document.querySelectorAll('[data-pw-target]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const inp = document.getElementById(btn.dataset.pwTarget);
+    if (!inp) return;
+    const showing = inp.type === 'text';
+    inp.type = showing ? 'password' : 'text';
+    btn.textContent = showing ? 'Show' : 'Hide';
+    btn.setAttribute('aria-pressed', String(!showing));
+    btn.setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
+  });
+});
+tabSignin.addEventListener('click', () => setAuthTab('signin'));
+tabRegister.addEventListener('click', () => setAuthTab('register'));
+
 document.querySelectorAll('[data-specimen]').forEach((btn) => {
   btn.addEventListener('click', () => renderSpecimen(btn.dataset.specimen));
 });
@@ -1885,7 +2273,7 @@ heroForm.addEventListener('submit', (e) => {
   e.preventDefault();
   const val = heroInput.value.trim();
   if (!val) {
-    showView('login');
+    showView('login', { authTab: 'signin' });
     return;
   }
   performLogin(val, { fromHero: true });
@@ -1905,13 +2293,25 @@ loginForm.addEventListener('submit', (e) => {
     loginInput.reportValidity();
     return;
   }
-  performLogin(loginInput.value);
+  performLogin(loginInput.value, { password: loginPassword.value });
+});
+
+registerForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (!registerForm.checkValidity()) {
+    registerForm.reportValidity();
+    return;
+  }
+  performRegister();
 });
 
 async function boot() {
   initTheme();
   initFormValidation(loginForm, announcer);
+  initFormValidation(registerForm, announcer);
   initDialogFallback(claimDialog);
+  initDialogFallback(vehicleDialog);
+  initDialogFallback(raiseClaimDialog);
   renderSpecimen('payout');
   loadOverview();
   loadDemoAccounts();
@@ -1921,7 +2321,9 @@ async function boot() {
     activeUser = user;
     await openAuthenticatedPortal();
   } catch {
-    showView(window.location.hash === '#login' ? 'login' : 'landing');
+    if (window.location.hash === '#register') showView('login', { authTab: 'register' });
+    else if (window.location.hash === '#login') showView('login', { authTab: 'signin' });
+    else showView('landing');
   }
 }
 

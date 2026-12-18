@@ -227,7 +227,7 @@ def build_service(data_dir: str | Path, env: Mapping[str, str] | None = None) ->
     return service
 
 
-def create_app(get_service: Callable[[], AskService]):
+def create_app(get_service: Callable[[], AskService], *, portal_store=None):
     from fastapi import FastAPI
     from portal import mount_portal
 
@@ -237,5 +237,5 @@ def create_app(get_service: Callable[[], AskService]):
     def ask(req: AskRequest) -> dict:
         return get_service().ask(req).model_dump()
 
-    mount_portal(app, get_service)
+    mount_portal(app, get_service, portal_store=portal_store)
     return app

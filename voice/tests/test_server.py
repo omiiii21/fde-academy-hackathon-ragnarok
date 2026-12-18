@@ -142,6 +142,26 @@ def test_page_and_scripts_are_served_with_a_strict_csp():
     assert c.get("/static/../server.py").status_code == 404
 
 
+def test_page_is_unlabelled_unless_the_launcher_built_a_synthetic_ask():
+    page = client_for(FakeUpstream()).get("/").text
+    assert '<meta name="ask-world" content="unspecified">' in page
+    synthetic = TestClient(vs.create_voice_app(FakeUpstream(), world="synthetic")).get("/").text
+    assert '<meta name="ask-world" content="synthetic">' in synthetic
+    assert 'content="unspecified"' not in synthetic
+
+
+@pytest.mark.parametrize("world", ["production", "real", "", '"><script>'])
+def test_only_known_world_labels_reach_the_markup(world):
+    with pytest.raises(ValueError):
+        vs.create_voice_app(FakeUpstream(), world=world)
+
+
+def test_page_assets_are_same_origin_files():
+    c = client_for(FakeUpstream())
+    for asset in ("app.mjs", "desk-view.mjs", "voice-core.mjs", "providers.mjs", "desk.css", "favicon.svg"):
+        assert c.get(f"/static/{asset}").status_code == 200, asset
+
+
 # --- loopback only -------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("url", ["http://127.0.0.1:8000/ask", "http://localhost:8000/ask", "http://[::1]:8000/ask",

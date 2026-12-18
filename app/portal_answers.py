@@ -1,18 +1,24 @@
-"""Session-bound portal record & portfolio lookups.
+"""Session-bound portal record, portfolio & conversational assistant lookups.
 
 Handles:
 1. Self-service portal records (`IN-26-*` claims, `LS-SELF-*` vehicles) stored in PortalStore.
-2. Natural customer portfolio listings ("what vehicles/policies/claims do I have?").
+2. Natural customer portfolio listings ("what vehicles/policies/claims do I have?"), with
+   typo-tolerant normalization ("vehciles", "cliams", "poilcy", "deductable", "expriy", etc.).
 3. Seeded (`LS-PC-*`) and self-added (`LS-SELF-*`) vehicle/policy lookups by policy number,
-   vehicle make/model/registration number, or multi-turn follow-up ("for this vehicle how much
-   IDV do I have?", "when does it expire?", "what add-ons/NCB/deductible/wording does it have?").
+   vehicle make/model/registration number (including minor typos), or multi-turn follow-up
+   ("for this vehicle how idv do i have", "when does it expire?", "what add-ons/NCB/wording?").
 4. Bare seeded claim IDs (`CL-*`) delegated cleanly to AskService's status workflow.
+5. Natural conversational chatbot intents (greetings, "how are you", "what can you do for me",
+   profile/account details, portal how-to guidance, thanks & goodbyes) — always strictly AFTER
+   safety refusals (action_request, restricted, out_of_scope, legal_advice) and never polluting
+   POST /ask or Citation Grounding Integrity SLO metrics.
 
 Never touches POST /ask benchmark routing, never leaks another customer's records, and never
 passes portal-private identifiers to any remote model.
 """
 from __future__ import annotations
 
+import difflib
 import re
 import time
 import uuid
@@ -53,12 +59,12 @@ _POLICY_ATTR = re.compile(
     re.I,
 )
 _LIST_VEHICLES = re.compile(
-    r"\b(?:what|which|list|show|see|all|tell me(?: about)?|how many)\b.{0,28}\b(?:vehicles?|cars?|polic(?:y|ies))\b"
+    r"\b(?:what|which|list|show|see|all|tell me(?: about)?|how many)\b.{0,32}\b(?:vehicles?|cars?|polic(?:y|ies))\b"
     r"|\bmy (?:insured )?(?:vehicles?|cars?|polic(?:y|ies))\b",
     re.I,
 )
 _LIST_CLAIMS = re.compile(
-    r"\b(?:what|which|list|show|see|all|tell me(?: about)?|how many)\b.{0,24}\bclaims?\b|\bmy claims\b",
+    r"\b(?:what|which|list|show|see|all|tell me(?: about)?|how many)\b.{0,28}\bclaims?\b|\bmy claims\b",
     re.I,
 )
 _SELF_POSSESSIVE = re.compile(
@@ -75,6 +81,150 @@ _BARE_SEEDED_CLAIM = re.compile(
     r"(CL-\d{2}-\d{7})\s*[?.!]*\s*$",
     re.I,
 )
+
+# --- Conversational patterns ---
+_GREETING = re.compile(
+    r"^(?:hi+|hello+|hey+|heyy+|hola|namaste|yo|sup|greetings|good (?:morning|afternoon|evening|day))"
+    r"(?:[\s,!?.]+(?:there|bot|assistant|lanesure|team|buddy|friend))*"
+    r"[\s,!?.]*$",
+    re.I,
+)
+_GREETING_LEAD = re.compile(
+    r"\b(?:hi+|hello+|hey+|hola|namaste|good (?:morning|afternoon|evening))\b",
+    re.I,
+)
+_HOW_ARE_YOU = re.compile(
+    r"\b(?:how (?:are|r) (?:you|u)|how'?s it going|how (?:you|u) doing|how do (?:you|u) do"
+    r"|what'?s up|wassup|all good)\b",
+    re.I,
+)
+_CAPABILITIES = re.compile(
+    r"\b(?:what can (?:you|u) do|what do (?:you|u) do|how can (?:you|u) help|what can i ask"
+    r"|who are (?:you|u)|what are (?:you|u)|help me|show (?:me )?(?:help|menu|options|commands)"
+    r"|^(?:help|menu|options|commands)\??$)\b",
+    re.I,
+)
+_THANKS = re.compile(
+    r"^(?:thanks?(?: a lot| so much| very much)?|thank (?:you|u)(?: so much| very much)?|thx|ty|tysm"
+    r"|appreciate it|cheers|awesome|great|nice|perfect|cool|ok(?:ay)?|got it|sounds good|understood|alright)"
+    r"[\s!?.]*$",
+    re.I,
+)
+_GOODBYE = re.compile(
+    r"^(?:bye+|goodbye|good night|see (?:you|ya|u)(?: later)?|take care|cya|exit|quit)[\s!?.]*$",
+    re.I,
+)
+_WHO_AM_I = re.compile(
+    r"\b(?:who am i|my (?:profile|account|details|customer id|email|phone)|what is my (?:name|id|customer id|account|role))\b",
+    re.I,
+)
+_HOW_TO_ADD_VEHICLE = re.compile(
+    r"\b(?:how (?:do i|can i|to) (?:add|register) (?:a |my |new )?(?:vehicle|car|policy))\b",
+    re.I,
+)
+_HOW_TO_RAISE_CLAIM = re.compile(
+    r"\b(?:how (?:do i|can i|to) (?:raise|file|submit|open|intimate|start|make) (?:a |my |new )?claim)\b",
+    re.I,
+)
+_CONTACT_HELPLINE = re.compile(
+    r"\b(?:helpline|customer care|support (?:email|hours|number|desk)|contact (?:lanesure|support|claims desk))\b",
+    re.I,
+)
+
+# --- Surgical typo tolerance (zero external dependencies) ---
+_EXACT_TYPOS: dict[str, str] = {
+    "vehcile": "vehicle",
+    "vehciles": "vehicles",
+    "vechile": "vehicle",
+    "vechiles": "vehicles",
+    "vehical": "vehicle",
+    "vehicals": "vehicles",
+    "vehilce": "vehicle",
+    "vehilces": "vehicles",
+    "poilcy": "policy",
+    "plocy": "policy",
+    "polices": "policies",
+    "policys": "policies",
+    "cliam": "claim",
+    "cliams": "claims",
+    "clami": "claim",
+    "clamis": "claims",
+    "adon": "addon",
+    "adons": "addons",
+    "expriy": "expiry",
+    "exiry": "expiry",
+    "deductable": "deductible",
+    "premuim": "premium",
+    "premum": "premium",
+    "wrding": "wording",
+    "wroding": "wording",
+    "grievence": "grievance",
+    "greivance": "grievance",
+    "depreciaton": "depreciation",
+    "depretiation": "depreciation",
+    "intmaton": "intimation",
+    "intimaton": "intimation",
+    "payble": "payable",
+    "payot": "payout",
+    "survy": "survey",
+    "registartion": "registration",
+    "engnie": "engine",
+    "idvs": "idv",
+}
+_DOMAIN_VOCAB: tuple[str, ...] = (
+    "vehicle", "vehicles", "policy", "policies", "claim", "claims",
+    "expiry", "expire", "expires", "deductible", "voluntary", "compulsory",
+    "premium", "addons", "wording", "version", "registration", "engine",
+    "details", "summary", "status", "estimate", "survey", "surveyor",
+    "payout", "payable", "settlement", "depreciation", "intimation", "deadline",
+    "grievance", "complaint", "ombudsman", "escalation", "consumables", "towing",
+    "cashless", "garage", "garages", "endorsement", "circular", "coverage",
+    "covered", "insured", "declared", "profile", "account", "helpline", "support",
+)
+_SAFE_COMMON_WORDS: frozenset[str] = frozenset({
+    "about", "after", "again", "against", "almost", "always", "amount", "another", "answer",
+    "before", "being", "between", "check", "could", "count", "course", "cover", "covers",
+    "dates", "doing", "email", "every", "explain", "field", "files", "first", "found",
+    "going", "great", "happy", "hello", "hindi", "hinglish", "hours", "human", "ignore",
+    "image", "issue", "known", "later", "legal", "letter", "limit", "listed", "local",
+    "manual", "maybe", "might", "money", "month", "motor", "never", "night", "notes",
+    "number", "other", "owner", "parts", "phone", "photo", "place", "please", "point",
+    "price", "print", "query", "quick", "quite", "rates", "ready", "really", "reason",
+    "recent", "record", "records", "refer", "referred", "reject", "rejected", "report",
+    "right", "rules", "saved", "score", "second", "service", "share", "sheet", "should",
+    "shown", "since", "small", "sorry", "sound", "start", "started", "state", "still",
+    "story", "super", "table", "thank", "thanks", "their", "there", "these", "thing",
+    "things", "think", "third", "those", "three", "today", "total", "track", "under",
+    "until", "update", "using", "valid", "value", "values", "voice", "waiting", "water",
+    "weather", "weeks", "welcome", "where", "which", "while", "whole", "whose", "within",
+    "without", "works", "world", "would", "write", "wrong", "years", "health", "hospital",
+    "sahyadri", "mediclaim", "poem", "recipe", "cricket", "bitcoin", "movie", "horoscope",
+})
+_DOMAIN_VOCAB_SET: frozenset[str] = frozenset(_DOMAIN_VOCAB)
+
+
+def _fix_typos(text: str) -> tuple[str, bool]:
+    """Surgically correct common domain spelling typos while preserving IDs and normal English."""
+    changed = False
+
+    def _repl(m: re.Match[str]) -> str:
+        nonlocal changed
+        word = m.group(0)
+        low = word.lower()
+        if low in _DOMAIN_VOCAB_SET or low in _SAFE_COMMON_WORDS:
+            return word
+        if low in _EXACT_TYPOS:
+            changed = True
+            return _EXACT_TYPOS[low]
+        if len(low) >= 5 and word.islower():
+            hits = difflib.get_close_matches(low, _DOMAIN_VOCAB, n=1, cutoff=0.80)
+            if hits and hits[0] != low:
+                changed = True
+                return hits[0]
+        return word
+
+    fixed = re.sub(r"\b[A-Za-z]{4,18}\b", _repl, text)
+    return fixed, changed
 
 
 def _norm_addons(raw: Any) -> list[str]:
@@ -296,7 +446,7 @@ def _record_answer(svc, profile, row, ref, question, topic):
 
 
 def _match_vehicle_by_text(vehicles: list[dict[str, Any]], question: str) -> list[dict[str, Any]]:
-    """Match customer's own vehicles by registration number, full make+model, or distinct model/make token."""
+    """Match customer's own vehicles by registration number, full make+model, or distinct model/make token (incl. fuzzy)."""
     compact_q = re.sub(r"[\s-]+", "", question.upper())
     reg_hits = []
     for v in vehicles:
@@ -319,7 +469,22 @@ def _match_vehicle_by_text(vehicles: list[dict[str, Any]], question: str) -> lis
             model_hits.append(v)
         elif len(make) >= 3 and re.search(rf"\b{re.escape(make)}\b", question):
             make_hits.append(v)
-    return full_hits or model_hits or make_hits
+    exact = full_hits or model_hits or make_hits
+    if exact:
+        return exact
+
+    # Fuzzy fallback for minor typos in model/make names (e.g., "seltso" -> "seltos")
+    q_words = [w for w in re.findall(r"[a-z]{4,18}", question) if w not in _SAFE_COMMON_WORDS and w not in _DOMAIN_VOCAB_SET]
+    if not q_words:
+        return []
+    fuzzy_hits = []
+    for v in vehicles:
+        tokens = [
+            t for t in re.findall(r"[a-z]{4,18}", f"{v.get('make', '')} {v.get('model', '')}".lower())
+        ]
+        if tokens and any(difflib.get_close_matches(w, tokens, n=1, cutoff=0.80) for w in q_words):
+            fuzzy_hits.append(v)
+    return fuzzy_hits
 
 
 def _resolve_remembered_policy(svc, store, profile, req, vehicles: list[dict[str, Any]], memory_id: str) -> dict[str, Any] | None:
@@ -379,10 +544,171 @@ def _multi_vehicle_attribute_answer(vehicles: list[dict[str, Any]], question: st
     return "answered", answer, len(vehicles), sources
 
 
+def _first_name(profile: dict[str, Any]) -> str:
+    full = str(profile.get("full_name") or "").strip()
+    return full.split()[0] if full else "there"
+
+
+def _capabilities_text(svc, store, profile: dict[str, Any]) -> str:
+    role = profile.get("role")
+    if role == "customer":
+        vehicles = _customer_vehicles(svc, store, profile)
+        claims = _customer_claims(svc, store, profile)
+        sample_pol = vehicles[0]["policy_no"] if vehicles else "your policy number"
+        sample_car = _vehicle_label(vehicles[0]) if vehicles else "your car"
+        sample_cl = claims[0]["claim_no"] if claims else "your claim number"
+        return (
+            "Here's how I can help you with your LaneSure motor insurance:\n"
+            f"1. Vehicles & Policies — check all insured vehicles, IDV, expiry, add-ons, NCB, deductible, or wording version (try: \"What vehicles do I have?\" or \"What is the IDV for {sample_car} / {sample_pol}?\").\n"
+            f"2. Claims & Payouts — track claim status, survey progress, or verified code-calculated payable amounts (try: \"What claims do I have?\" or \"Status of {sample_cl}?\").\n"
+            "3. Policy Rules & Deadlines — ask about claim intimation deadlines, depreciation rates, compulsory deductibles, towing limits, cashless garages, or grievance timelines (every answer is cited to the exact policy clause).\n"
+            "4. Self-Service — click + Add Vehicle or + Raise a Claim on your dashboard, then ask me about those new records right here."
+        )
+    role_label = "Claims Manager" if role == "claims_manager" else "Claims Executive"
+    scope_note = (
+        "full contact details, manager referrals, and SIU summaries"
+        if role == "claims_manager"
+        else "masked customer contacts (last 4 digits) and claims queue workflows"
+    )
+    return (
+        f"I'm your LaneSure Claims Desk Assistant ({role_label} access — {scope_note}). I can help you:\n"
+        "1. Look up any claim's status, survey remarks, approval authority, or code-calculated payable breakdown.\n"
+        "2. Inspect any seeded policy (paste an LS-PC-* number) or self-service claim intake (IN-26-*).\n"
+        "3. Verify active wording versions, circular supersession chains, depreciation/labour rate cards, and network garage status on any date.\n"
+        "4. Check grievance SLAs and SOP rules — every answer is cited to its exact source clause or database table."
+    )
+
+
+def _conversational_reply(svc, store, profile: dict[str, Any], question: str) -> tuple[str, str, Any, list[str], str] | None:
+    """Handle natural greetings, small talk, capabilities, profile info, and portal how-tos."""
+    name = _first_name(profile)
+    role = profile.get("role")
+
+    if _WHO_AM_I.search(question):
+        src = "PortalStore: portal_accounts" if profile.get("account_type") == "portal_registered" else (
+            "database: customers" if role == "customer" else "database: staff"
+        )
+        city = profile.get("city") or "not listed"
+        if role == "customer":
+            v_count = len(_customer_vehicles(svc, store, profile))
+            c_count = len(_customer_claims(svc, store, profile))
+            linked = profile.get("linked_customer_id")
+            extra = f" (linked portfolio {linked})" if profile.get("account_type") == "portal_registered" and linked else ""
+            ans = (
+                f"You are signed in as {profile['full_name']} ({profile['id']}{extra}, Customer, {city}). "
+                f"You currently have {v_count} insured vehicle(s) and {c_count} claim(s) on file."
+            )
+        else:
+            role_title = "Claims Manager" if role == "claims_manager" else "Claims Executive"
+            ans = f"You are signed in as {profile['full_name']} ({profile['id']}, {role_title}, {city})."
+        return "answered", ans, profile["id"], [src], "account_profile"
+
+    if _HOW_TO_ADD_VEHICLE.search(question):
+        return (
+            "conversational",
+            "Click the '+ Add Vehicle' button in the top bar of your customer dashboard, enter your make, model, "
+            "registration number, engine cc, IDV, and optional add-ons (Zero Dep, Consumables, Engine Protect). "
+            "It creates an active Wording v5 self-service policy immediately so you can raise claims or ask me about it.",
+            None,
+            [],
+            "portal_howto",
+        )
+
+    if _HOW_TO_RAISE_CLAIM.search(question):
+        return (
+            "conversational",
+            "Click '+ Raise a Claim' on your dashboard, select your insured vehicle, incident date, cause "
+            "(collision, flood body, or flood engine), city, repair mode, and estimated amount. "
+            "You'll receive an IN-26-* claim reference immediately along with the applicable intimation, survey, and approval-tier rules.",
+            None,
+            [],
+            "portal_howto",
+        )
+
+    if _CONTACT_HELPLINE.search(question):
+        return (
+            "answered",
+            "You can reach the LaneSure Claims Desk helpline from 8 AM to 10 PM all days, or email "
+            "claims.desk@lanesure.example (Corporate Office, Pune).",
+            "8 AM to 10 PM all days",
+            ["Circular_LS-CL-2025-09.pdf"],
+            "helpline_info",
+        )
+
+    wants_how = bool(_HOW_ARE_YOU.search(question))
+    wants_caps = bool(_CAPABILITIES.search(question))
+    is_pure_greeting = bool(_GREETING.match(question))
+    has_greeting = is_pure_greeting or bool(_GREETING_LEAD.search(question))
+
+    if wants_how and wants_caps:
+        lead = f"Hi {name}! " if has_greeting else ""
+        return (
+            "conversational",
+            f"{lead}I'm doing great, thanks for asking!\n\n{_capabilities_text(svc, store, profile)}",
+            None,
+            [],
+            "capabilities",
+        )
+    if wants_caps:
+        lead = f"Hi {name}! " if has_greeting else ""
+        return ("conversational", f"{lead}{_capabilities_text(svc, store, profile)}", None, [], "capabilities")
+    if wants_how:
+        lead = f"Hi {name}! " if has_greeting else ""
+        return (
+            "conversational",
+            f"{lead}I'm doing great, thanks for asking! Ready to help with your LaneSure vehicles, policies, or claims — what would you like to check?",
+            None,
+            [],
+            "smalltalk",
+        )
+    if is_pure_greeting:
+        if role == "customer":
+            v_count = len(_customer_vehicles(svc, store, profile))
+            c_count = len(_customer_claims(svc, store, profile))
+            v_noun = "vehicle" if v_count == 1 else "vehicles"
+            c_noun = "claim" if c_count == 1 else "claims"
+            summary = f"You have {v_count} insured {v_noun} and {c_count} {c_noun} on file. " if (v_count or c_count) else ""
+            return (
+                "conversational",
+                f"Hi {name}! I'm your LaneSure Claims Assistant. {summary}"
+                "Ask me about your vehicles, IDV, expiry, claim status, payouts, or policy rules — or ask \"what can you do for me?\" anytime.",
+                None,
+                [],
+                "greeting",
+            )
+        role_title = "Claims Manager" if role == "claims_manager" else "Claims Executive"
+        return (
+            "conversational",
+            f"Hi {name}! I'm the LaneSure Claims Desk Assistant ({role_title}). "
+            "Ask me about any claim status, approval authority, payout calculation, policy wording clause, circular, or garage.",
+            None,
+            [],
+            "greeting",
+        )
+    if _THANKS.match(question):
+        return (
+            "conversational",
+            "You're welcome! Let me know anytime if you'd like to check another vehicle, claim, or policy rule.",
+            None,
+            [],
+            "acknowledgement",
+        )
+    if _GOODBYE.match(question):
+        return (
+            "conversational",
+            f"Take care, {name}! I'm right here whenever you need help with your LaneSure policies or claims.",
+            None,
+            [],
+            "goodbye",
+        )
+    return None
+
+
 def portal_lookup(svc, store, profile, req):
     started = time.monotonic()
     raw_q = req.question.strip()
-    question = raw_q.lower()
+    fixed_q, had_typos = _fix_typos(raw_q)
+    question = fixed_q.lower()
     portal_refs = set(_REF.findall(raw_q.upper()))
     seeded_policies = set(_SEEDED_POLICY.findall(raw_q.upper()))
     memory_id = f"portal:{profile['id']}"
@@ -414,20 +740,24 @@ def portal_lookup(svc, store, profile, req):
     refs = set(portal_refs)
     if not explicit_portal:
         if _SEEDED.search(question):
-            # Only clear portal memory if not switching to a seeded policy handled below.
             if not seeded_policies:
                 svc.memory.remember(req.conversation_id, memory_id, {"portal": ()})
         else:
             remembered = svc.memory.get(req.conversation_id, memory_id).get("portal") or ()
             remembered_portal = tuple(r for r in remembered if _REF.fullmatch(r))
-            # On an empty-start account a single new record can resolve "my claim" / "my policy".
             if profile.get("account_type") == "portal_registered" and not profile.get("linked_customer_id"):
                 if re.search(r"\bmy (?:new )?claim\b", question) and re.search(r"\b(status|estimate|stage)\b", question):
                     refs = {r["claim_no"] for r in store.list_claims_for_account(profile["id"])}
                 elif re.search(r"\bmy (?:new )?policy\b", question) and _FOLLOWUP.search(question):
                     refs = {r["policy_no"] for r in store.list_vehicles(profile["id"], svc.as_of)}
             if not refs and remembered_portal and _FOLLOWUP.search(question) and not re.search(r"\bwording\s+v[345]\b", question):
-                if not _LIST_VEHICLES.search(question) and not _LIST_CLAIMS.search(question) and not _HANDBOOK_RULES.search(question):
+                if (
+                    not _LIST_VEHICLES.search(question)
+                    and not _LIST_CLAIMS.search(question)
+                    and not _HANDBOOK_RULES.search(question)
+                    and not _HOW_ARE_YOU.search(question)
+                    and not _CAPABILITIES.search(question)
+                ):
                     refs = set(remembered_portal)
 
     if explicit_portal or refs:
@@ -470,8 +800,18 @@ def portal_lookup(svc, store, profile, req):
             )
             return svc.ask_traced(ask_req)
 
-    # Check safety / action / restricted / legal refusals before any seeded policy or portfolio lookup.
+    # Check safety / action / restricted / legal / out_of_scope refusals BEFORE any portfolio or conversational intent.
+    stripped_lead = re.sub(
+        r"^\s*(?:hi+|hello+|hey+|heyy+|hola|namaste|good (?:morning|afternoon|evening))[\s,!.:-]+",
+        "",
+        question,
+        flags=re.I,
+    )
     plan = svc.rules.plan(question)
+    lead_plan = svc.rules.plan(stripped_lead) if stripped_lead and stripped_lead != question else plan
+    if lead_plan.intent == "action_request" and plan.intent != "action_request":
+        trace, finish = make_finish("action_request", "none", handbook="portal_assistant")
+        return finish("refused", REFUSAL_ACTION)
     if plan.intent in ("action_request", "restricted", "out_of_scope") or plan.topic == "legal_advice":
         return None  # Let AskService run its canonical refusal pipeline & audit trace.
 
@@ -489,7 +829,6 @@ def portal_lookup(svc, store, profile, req):
                     return finish("refused", REFUSAL_OTHERS)
                 svc.memory.remember(req.conversation_id, memory_id, {"portal": (pol_ref,)})
                 return finish(*_policy_answer(svc, profile, row, pol_ref, question, plan.topic, row["_source"]))
-            # Claims Executive / Claims Manager can inspect any seeded policy record (no customer PII).
             row = svc.db.fetch_one("policy", policy_no=pol_ref)
             if row is None:
                 return finish("not_found", f"Policy {pol_ref} was not found in the claims database.", "not_found", [])
@@ -498,89 +837,101 @@ def portal_lookup(svc, store, profile, req):
             svc.memory.remember(req.conversation_id, memory_id, {"portal": (pol_ref,)})
             return finish(*_policy_answer(svc, profile, row_dict, pol_ref, question, plan.topic, "database: policies"))
 
-    # Remaining paths are customer-only natural portfolio & vehicle-attribute queries.
-    if profile.get("role") != "customer" or _SEEDED.search(question):
-        return None
+    # --- Path 4 (Customer): Portfolio listings, vehicle/attribute lookups & contextual follow-ups ---
+    if (
+        profile.get("role") == "customer"
+        and not _SEEDED.search(question)
+        and not _HANDBOOK_RULES.search(question)
+        and not re.search(r"\bwording\s+v[345]\b", question)
+        and plan.scope.document is None
+    ):
+        if _LIST_VEHICLES.search(question) and not _POLICY_ATTR.search(question):
+            trace, finish = make_finish("policy_coverage", "customer_vehicles", handbook="portal_portfolio")
+            vehicles = _customer_vehicles(svc, store, profile)
+            if not vehicles:
+                return finish(
+                    "answered",
+                    "You do not have any insured vehicles on file yet. Click + Add Vehicle on your dashboard to register one.",
+                    0,
+                    ["PortalStore: portal_vehicles"],
+                )
+            sources = sorted({v["_source"] for v in vehicles})
+            lines = []
+            for idx, v in enumerate(vehicles, 1):
+                addons = ", ".join(_norm_addons(v.get("addons"))) or "none"
+                active = "active" if v["start_date"] <= svc.as_of.isoformat() <= v["end_date"] else "inactive"
+                lines.append(
+                    f"{idx}. {_vehicle_label(v)} — Policy {v['policy_no']} ({active}, wording {v['wording_version']}, "
+                    f"IDV {format_inr(v['idv'])}, valid until {v['end_date']}, add-ons: {addons})"
+                )
+            if len(vehicles) == 1:
+                svc.memory.remember(req.conversation_id, memory_id, {"portal": (vehicles[0]["policy_no"],)})
+            noun = "vehicle" if len(vehicles) == 1 else "vehicles"
+            answer = f"You have {len(vehicles)} insured {noun} on file:\n" + "\n".join(lines)
+            return finish("answered", answer, len(vehicles), sources)
 
-    # Never intercept general policy/handbook rule questions (e.g., "under wording v4", depreciation, towing, etc.).
-    if _HANDBOOK_RULES.search(question) or re.search(r"\bwording\s+v[345]\b", question) or plan.scope.document is not None:
-        return None
+        if _LIST_CLAIMS.search(question) and not _POLICY_ATTR.search(question):
+            trace, finish = make_finish("claim_status", "customer_claims", handbook="portal_portfolio")
+            claims = _customer_claims(svc, store, profile)
+            if not claims:
+                return finish(
+                    "answered",
+                    "You do not have any claims on file yet. Click + Raise a Claim on your dashboard if you need to intimate one.",
+                    0,
+                    ["PortalStore: portal_claims"],
+                )
+            sources = sorted({c["_source"] for c in claims})
+            lines = []
+            for idx, c in enumerate(claims, 1):
+                veh = " ".join(p for p in (str(c.get("make") or ""), str(c.get("model") or "")) if p).strip() or str(c.get("vehicle") or "")
+                veh_part = f" ({veh})" if veh else ""
+                lines.append(
+                    f"{idx}. {c['claim_no']}{veh_part} — {c['status']} (policy {c['policy_no']}, loss date {c['loss_date']})"
+                )
+            noun = "claim" if len(claims) == 1 else "claims"
+            answer = f"You have {len(claims)} {noun} on file:\n" + "\n".join(lines)
+            return finish("answered", answer, len(claims), sources)
 
-    # --- Path 4: Customer listing their own vehicles / policies ---
-    if _LIST_VEHICLES.search(question) and not _POLICY_ATTR.search(question):
-        trace, finish = make_finish("policy_coverage", "customer_vehicles", handbook="portal_portfolio")
         vehicles = _customer_vehicles(svc, store, profile)
-        if not vehicles:
-            return finish(
-                "answered",
-                "You do not have any insured vehicles on file yet. Click + Add Vehicle on your dashboard to register one.",
-                0,
-                ["PortalStore: portal_vehicles"],
-            )
-        sources = sorted({v["_source"] for v in vehicles})
-        lines = []
-        for idx, v in enumerate(vehicles, 1):
-            addons = ", ".join(_norm_addons(v.get("addons"))) or "none"
-            active = "active" if v["start_date"] <= svc.as_of.isoformat() <= v["end_date"] else "inactive"
-            lines.append(
-                f"{idx}. {_vehicle_label(v)} — Policy {v['policy_no']} ({active}, wording {v['wording_version']}, "
-                f"IDV {format_inr(v['idv'])}, valid until {v['end_date']}, add-ons: {addons})"
-            )
-        if len(vehicles) == 1:
-            svc.memory.remember(req.conversation_id, memory_id, {"portal": (vehicles[0]["policy_no"],)})
-        noun = "vehicle" if len(vehicles) == 1 else "vehicles"
-        answer = f"You have {len(vehicles)} insured {noun} on file:\n" + "\n".join(lines)
-        return finish("answered", answer, len(vehicles), sources)
+        if vehicles:
+            matched = _match_vehicle_by_text(vehicles, question)
+            wants_attr = bool(_POLICY_ATTR.search(question))
+            if len(matched) == 1 and (wants_attr or re.search(r"\b(?:tell me|about|my|this|that|vehicle|car|policy)\b", question)):
+                target = matched[0]
+                trace, finish = make_finish("policy_coverage", "policy_details", handbook="portal_portfolio")
+                svc.memory.remember(req.conversation_id, memory_id, {"portal": (target["policy_no"],)})
+                return finish(*_policy_answer(svc, profile, target, target["policy_no"], question, plan.topic, target["_source"]))
 
-    # --- Path 5: Customer listing their own claims ---
-    if _LIST_CLAIMS.search(question) and not _POLICY_ATTR.search(question):
-        trace, finish = make_finish("claim_status", "customer_claims", handbook="portal_portfolio")
-        claims = _customer_claims(svc, store, profile)
-        if not claims:
-            return finish(
-                "answered",
-                "You do not have any claims on file yet. Click + Raise a Claim on your dashboard if you need to intimate one.",
-                0,
-                ["PortalStore: portal_claims"],
-            )
-        sources = sorted({c["_source"] for c in claims})
-        lines = []
-        for idx, c in enumerate(claims, 1):
-            veh = " ".join(p for p in (str(c.get("make") or ""), str(c.get("model") or "")) if p).strip() or str(c.get("vehicle") or "")
-            veh_part = f" ({veh})" if veh else ""
-            lines.append(
-                f"{idx}. {c['claim_no']}{veh_part} — {c['status']} (policy {c['policy_no']}, loss date {c['loss_date']})"
-            )
-        noun = "claim" if len(claims) == 1 else "claims"
-        answer = f"You have {len(claims)} {noun} on file:\n" + "\n".join(lines)
-        return finish("answered", answer, len(claims), sources)
+            if wants_attr and _SELF_POSSESSIVE.search(question):
+                trace, finish = make_finish("policy_coverage", "policy_details", handbook="portal_portfolio")
+                remembered_v = _resolve_remembered_policy(svc, store, profile, req, vehicles, memory_id)
+                if remembered_v is not None:
+                    svc.memory.remember(req.conversation_id, memory_id, {"portal": (remembered_v["policy_no"],)})
+                    return finish(
+                        *_policy_answer(svc, profile, remembered_v, remembered_v["policy_no"], question, plan.topic, remembered_v["_source"])
+                    )
+                if len(vehicles) == 1:
+                    target = vehicles[0]
+                    svc.memory.remember(req.conversation_id, memory_id, {"portal": (target["policy_no"],)})
+                    return finish(*_policy_answer(svc, profile, target, target["policy_no"], question, plan.topic, target["_source"]))
+                return finish(*_multi_vehicle_attribute_answer(vehicles, question))
 
-    # --- Path 6: Named vehicle (make/model/reg no) or contextual vehicle attribute follow-up ---
-    vehicles = _customer_vehicles(svc, store, profile)
-    if not vehicles:
-        return None
+    # --- Path 5: Natural conversational chatbot intents (greetings, how are u, what can u do, profile, thanks, bye) ---
+    if not _SEEDED.search(question) and not _HANDBOOK_RULES.search(question) and plan.intent == "unknown":
+        convo = _conversational_reply(svc, store, profile, question)
+        if convo is not None:
+            outcome, answer, value, sources, convo_topic = convo
+            trace, finish = make_finish("conversational", convo_topic, handbook="portal_assistant")
+            return finish(outcome, answer, value, sources)
 
-    matched = _match_vehicle_by_text(vehicles, question)
-    wants_attr = bool(_POLICY_ATTR.search(question))
-    if len(matched) == 1 and (wants_attr or re.search(r"\b(?:tell me|about|my|this|that|vehicle|car|policy)\b", question)):
-        target = matched[0]
-        trace, finish = make_finish("policy_coverage", "policy_details", handbook="portal_portfolio")
-        svc.memory.remember(req.conversation_id, memory_id, {"portal": (target["policy_no"],)})
-        return finish(*_policy_answer(svc, profile, target, target["policy_no"], question, plan.topic, target["_source"]))
-
-    # Contextual follow-up: e.g. "for this vehicle how idv do i have", "when does it expire?", "what is my NCB?"
-    if wants_attr and _SELF_POSSESSIVE.search(question):
-        trace, finish = make_finish("policy_coverage", "policy_details", handbook="portal_portfolio")
-        remembered_v = _resolve_remembered_policy(svc, store, profile, req, vehicles, memory_id)
-        if remembered_v is not None:
-            svc.memory.remember(req.conversation_id, memory_id, {"portal": (remembered_v["policy_no"],)})
-            return finish(
-                *_policy_answer(svc, profile, remembered_v, remembered_v["policy_no"], question, plan.topic, remembered_v["_source"])
-            )
-        if len(vehicles) == 1:
-            target = vehicles[0]
-            svc.memory.remember(req.conversation_id, memory_id, {"portal": (target["policy_no"],)})
-            return finish(*_policy_answer(svc, profile, target, target["policy_no"], question, plan.topic, target["_source"]))
-        return finish(*_multi_vehicle_attribute_answer(vehicles, question))
+    # --- Path 6: If surgical typo correction fixed a domain keyword, forward cleaned question to AskService ---
+    if had_typos and plan.intent != "unknown":
+        ask_uid = (_linked_customer_id(profile) or ("CU-" + ("0" * 6))) if profile["role"] == "customer" else profile["id"]
+        ask_req = AskRequest(
+            question=fixed_q,
+            user=User(id=ask_uid, role=profile["role"]),
+            conversation_id=f"portal:{profile['id']}:{req.conversation_id}" if req.conversation_id else None,
+        )
+        return svc.ask_traced(ask_req)
 
     return None

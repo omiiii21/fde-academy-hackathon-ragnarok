@@ -1,0 +1,4 @@
+# Offline tests for the optional voice adapter: python -m pytest voice/tests
+-r ../app/requirements.txt
+pytest
+httpx

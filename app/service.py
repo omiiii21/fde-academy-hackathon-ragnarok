@@ -229,6 +229,7 @@ def build_service(data_dir: str | Path, env: Mapping[str, str] | None = None) ->
 
 def create_app(get_service: Callable[[], AskService]):
     from fastapi import FastAPI
+    from portal import mount_portal
 
     app = FastAPI(title="LaneSure claims desk", docs_url="/docs")
 
@@ -236,4 +237,5 @@ def create_app(get_service: Callable[[], AskService]):
     def ask(req: AskRequest) -> dict:
         return get_service().ask(req).model_dump()
 
+    mount_portal(app, get_service)
     return app

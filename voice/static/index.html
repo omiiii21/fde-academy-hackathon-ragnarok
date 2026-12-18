@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>LaneSure claims desk · voice (optional)</title>
+  <link rel="stylesheet" href="/static/voice.css">
+  <script type="module" src="/static/app.mjs"></script>
+</head>
+<body>
+  <header>
+    <h1>LaneSure claims desk <span class="tag">voice adapter · optional</span></h1>
+    <p class="sub">Same read-only <code>POST /ask</code> as the text assistant. Voice only changes how the question gets in and how the answer is read out.</p>
+  </header>
+
+  <main>
+    <section class="panel" aria-labelledby="caller-h">
+      <h2 id="caller-h">Who is asking</h2>
+      <p class="hint">Per the /ask contract the caller comes from the request, not a login. Defaults are synthetic test callers.</p>
+      <div class="row">
+        <label>Preset
+          <select id="preset">
+            <option value="CU-99901|customer">CU-99901 · customer (synthetic)</option>
+            <option value="ST-901|claims_executive">ST-901 · claims executive (synthetic)</option>
+            <option value="ST-902|claims_manager">ST-902 · claims manager (synthetic)</option>
+          </select>
+        </label>
+        <label>User ID <input id="user-id" autocomplete="off" spellcheck="false" maxlength="32" value="CU-99901"></label>
+        <label>Role
+          <select id="user-role">
+            <option value="customer">customer</option>
+            <option value="claims_executive">claims_executive</option>
+            <option value="claims_manager">claims_manager</option>
+          </select>
+        </label>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="mode-h">
+      <h2 id="mode-h">Voice</h2>
+      <div class="row">
+        <button id="voice-toggle" type="button" aria-pressed="false">Turn on voice (on-device only)</button>
+        <span id="mode-badge" class="badge text">Text only</span>
+      </div>
+      <p id="mode-detail" class="banner" role="status" aria-live="polite">Voice is off. Type your question below. Turning voice on uses only this device's own speech engines; if it has none, the page stays text-only and says why.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="ask-h">
+      <h2 id="ask-h">Ask</h2>
+      <div class="row talk">
+        <button id="talk" type="button" disabled aria-describedby="talk-hint">Hold to talk</button>
+        <button id="stop" type="button">Stop</button>
+        <span id="talk-hint" class="hint">Push-to-talk: hold the button (or hold Space/Enter on it), speak, release. Pressing it again, typing a new question, Stop or Esc stops the answer being read and drops any reply still on its way.</span>
+      </div>
+      <p class="caption" aria-live="polite"><span class="label">Hearing (not sent):</span> <span id="caption"></span></p>
+      <p id="confirm" class="confirm" hidden></p>
+      <form id="typed" class="row" autocomplete="off">
+        <label class="grow">Question
+          <input id="question" maxlength="2000" spellcheck="true" placeholder="Type a question, or check what was heard and press Send">
+        </label>
+        <button type="submit">Send</button>
+      </form>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="panel answer" aria-labelledby="answer-h">
+      <h2 id="answer-h">Answer</h2>
+      <div id="answer-card" aria-live="polite">
+        <p class="muted">No answer yet.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Audio stays in the browser's on-device engine: this page never records, stores or uploads audio and sends only the final question text to the local /ask. Mode is half-duplex (the mic is off while an answer is read). Full duplex is not supported or claimed.</p>
+    <p>LaneSure General Insurance is fictional. The preset callers are synthetic test records.</p>
+  </footer>
+</body>
+</html>

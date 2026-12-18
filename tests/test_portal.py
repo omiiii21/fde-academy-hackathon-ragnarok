@@ -444,3 +444,90 @@ def test_chat_scopes_new_claims_and_vehicles_to_portal_account(client, prefill):
         assert ask(f"Status of {intake}?")["value"] == "intimated"
         denied = ask(f"What is the IDV of {policy}?")
         assert denied["refused"] and denied["value"] is None and not denied["sources"]
+
+
+def test_portal_chat_vehicle_portfolio_seeded_policy_and_followup_idv(service, portal_store):
+    """Natural customer questions about vehicles, seeded policies, claims, and 'for this vehicle' follow-ups."""
+    app = create_app(lambda: service, portal_store=portal_store)
+    c = TestClient(app)
+
+    # Register with prefill_demo=True (linked to CU-99901's seeded policy LS-PC-26-999901) + add a self-service vehicle
+    reg = c.post("/api/portal/register", json={
+        "full_name": "Neha Joshi",
+        "email": "neha.joshi@example.com",
+        "password": "StrongPassword123!",
+        "city": "Pune",
+        "prefill_demo": True,
+    })
+    assert reg.status_code == 201
+    dash = c.get("/api/portal/dashboard").json()
+    seeded_pol = dash["policies"][0]
+    seeded_pol_no = seeded_pol["policy_no"]
+    seeded_idv = seeded_pol["idv"]
+
+    added = c.post("/api/portal/vehicles", json={
+        "make": "Honda",
+        "model": "City ZX",
+        "registration_no": "MH12ZZ4321",
+        "engine_cc": 1498,
+        "registration_date": "2024-06-01",
+        "idv": 950000,
+        "voluntary_deductible": 2500,
+        "addons": ["ZD"],
+    }).json()["vehicle"]
+    self_pol_no = added["policy_no"]
+
+    def ask(q: str, conv: str = "conv-veh") -> dict:
+        res = c.post("/api/portal/ask", json={"question": q, "conversation_id": conv})
+        assert res.status_code == 200
+        return res.json()
+
+    # 1. "what vehicles do I have ?" lists both seeded and self-added vehicles with citations
+    r_list = ask("what vehicles do I have ?")
+    assert r_list["refused"] is False
+    assert r_list["value"] == 2
+    assert seeded_pol_no in r_list["answer"] and self_pol_no in r_list["answer"]
+    assert "Honda City ZX" in r_list["answer"]
+    assert set(r_list["sources"]) == {"database: policies", "PortalStore: portal_vehicles"}
+
+    # 2. Pasting bare seeded policy ID gives full summary and remembers it in session
+    r_bare = ask(seeded_pol_no)
+    assert r_bare["refused"] is False
+    assert seeded_pol_no in r_bare["answer"]
+    assert r_bare["sources"] == ["database: policies"]
+
+    # 3. Natural follow-up right after pasting policy ID (even with casual grammar "how idv do i have")
+    r_idv = ask("for this vehicle how idv do i have")
+    assert r_idv["refused"] is False
+    assert r_idv["value"] == seeded_idv
+    assert r_idv["sources"] == ["database: policies"]
+
+    # 4. Follow-up expiry & wording version on the same remembered vehicle
+    r_exp = ask("when does this policy expire?")
+    assert r_exp["refused"] is False and r_exp["value"] == seeded_pol["end_date"]
+    r_word = ask("what wording version is it?")
+    assert r_word["refused"] is False and r_word["value"] == seeded_pol["wording_version"]
+
+    # 5. Querying another vehicle by make/model or registration number switches context cleanly
+    r_honda = ask("for my Honda City ZX how much IDV do I have?")
+    assert r_honda["refused"] is False
+    assert r_honda["value"] == 950000
+    assert r_honda["sources"] == ["PortalStore: portal_vehicles"]
+    r_honda_ded = ask("what is the voluntary deductible for this car?")
+    assert r_honda_ded["refused"] is False and r_honda_ded["value"] == 2500
+
+    # 6. Listing claims works naturally
+    r_claims = ask("what claims do I have?")
+    assert r_claims["refused"] is False and r_claims["value"] >= 1
+    assert "database: claims" in r_claims["sources"]
+
+    # 7. Asking about another customer's seeded policy is strictly refused without leakage
+    r_other = ask("LS-PC-26-888801")
+    assert r_other["refused"] is True and r_other["value"] is None and r_other["sources"] == []
+    assert "LS-PC-26-888801" not in r_other["answer"]
+
+    # 8. General handbook rule questions still route cleanly through AskService (synthetic fixture uses 36 hours)
+    r_rule = ask("What is the claim intimation deadline under wording v4?", conv="conv-rule")
+    assert r_rule["refused"] is False and r_rule["value"] == "36 hours"
+    assert len(r_rule["sources"]) >= 1
+

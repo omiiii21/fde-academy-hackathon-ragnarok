@@ -9,6 +9,7 @@
   --ok: #1f7a3a;
   --warn: #8a5a00;
   --stop: #a1262d;
+  --on-accent: #ffffff;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   line-height: 1.45;
 }
@@ -24,6 +25,7 @@
     --ok: #5cc47d;
     --warn: #e0ac45;
     --stop: #ef7a80;
+    --on-accent: #0b1a2b;
   }
 }
 
@@ -44,14 +46,14 @@ h3 { font-size: 0.95rem; margin: 14px 0 6px; }
 label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; color: var(--muted); }
 label.grow { flex: 1 1 320px; }
 input, select { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
-button { font: inherit; border-radius: 6px; padding: 9px 16px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+button { font: inherit; border-radius: 6px; padding: 9px 16px; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); cursor: pointer; }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 #stop { background: transparent; color: var(--stop); border-color: var(--stop); }
 #voice-toggle { background: transparent; color: var(--accent); }
-#voice-toggle[aria-pressed="true"] { background: var(--accent); color: #fff; }
+#voice-toggle[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 #talk { min-width: 150px; touch-action: none; user-select: none; }
-#talk.live { background: var(--stop); border-color: var(--stop); }
+#talk.live { background: var(--stop); border-color: var(--stop); color: var(--on-accent); }
 
 .badge { font-size: 0.85rem; border-radius: 999px; padding: 3px 12px; border: 1px solid currentColor; }
 .badge.voice { color: var(--ok); }
@@ -60,7 +62,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 
 .caption { min-height: 1.5em; font-size: 1.05rem; margin: 12px 0 8px; }
 .caption .label { font-size: 0.8rem; color: var(--muted); }
-.confirm { border-left: 4px solid var(--warn); padding: 6px 10px; margin: 6px 0 10px; }
+.confirm { border: 1px solid var(--warn); border-radius: 6px; padding: 8px 12px; margin: 6px 0 10px; }
 .status { min-height: 1.4em; color: var(--muted); margin: 10px 0 0; }
 
 .answer .asked { color: var(--muted); margin: 0 0 8px; }

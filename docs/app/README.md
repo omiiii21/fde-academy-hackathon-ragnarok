@@ -32,6 +32,7 @@ flowchart LR
 | `app/inference.py` | shared OpenRouter adapter, GLM/MiniMax model IDs from env, fake provider, data minimisation |
 | `app/evidence.py` | evidence chunks (field names follow the data-quality review manifest), `select_clause()`, exception check, interim wording loader |
 | `app/money.py` | schedule parsers, completed-months age, C8 arithmetic, ₹ formatting |
+| `app/payout_gate.py` | scoped evidence gate for the collision, no-add-on, v3/v4 payout slice ([PAYOUT_GATE.md](../data/PAYOUT_GATE.md)) |
 | `app/handbooks/` | five versioned handbooks ([handbooks/](handbooks/)) |
 | `app/citations.py`, `app/service.py` | citation validation; the pipeline and logging |
 | `tools/ask_harness.py` | offline route/evidence/answer harness and opt-in GLM vs MiniMax comparison ([EVALUATION_PLAN.md](EVALUATION_PLAN.md)) |
@@ -41,7 +42,7 @@ flowchart LR
 
 ```bash
 pip install -r app/requirements.txt -r app/requirements-dev.txt
-python -m pytest tests                     # offline; synthetic fixtures only
+python -m pytest tests                     # offline; synthetic claims (payout gate tests also read data/documents)
 python tools/ask_harness.py                # route / locator / value / disposition per case, plus latency
 python app/app.py                          # http://localhost:8000/ask on the real data room
 ```
@@ -73,8 +74,8 @@ Built independently of that PR; nothing here depends on it merging.
 
 ## Limits (v1)
 
-- **Payouts:** collision repairs with no add-ons and no consumables only, and not near total loss. Everything else is answered "unsupported" with value null.
-- **Circulars and bulletins** aren't indexed by the interim loader, so on the real data room **every payout currently returns `not_found`** (fail closed). Wiring the Data stream's dated circular index sets `exceptions_indexed=True` and enables them. v1 still refers any in-force relaxation for review rather than applying it.
+- **Payouts:** collision repairs with no add-ons and no consumables only, on wording v3 or v4, assessed or later, and not near total loss. Everything else is answered "unsupported" with value null.
+- **Circulars and bulletins** still aren't in the evidence store (`exceptions_indexed` stays `False`). For the slice above, the scoped payout gate ([PAYOUT_GATE.md](../data/PAYOUT_GATE.md)) checks them from reviewed, checksummed registers instead. Any other payout, or a changed or unlisted document, still returns `not_found`. v1 still refers any in-force relaxation for review rather than applying it.
 - The interim loader reads only the three wordings, the add-on wording and the grievance policy (text layers, checked against their own effective-date text). Data's `retrieve()` should replace it behind the same `EvidenceStore` interface.
 - No garage/network, staff, approval-limit, NCB-premium or SOP answers yet. Garage questions must stay date-scoped when added.
 - Rules routing is keyword-based (some Hinglish). Unroutable questions get a clarifying question.

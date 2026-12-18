@@ -531,3 +531,34 @@ def test_portal_chat_vehicle_portfolio_seeded_policy_and_followup_idv(service, p
     assert r_rule["refused"] is False and r_rule["value"] == "36 hours"
     assert len(r_rule["sources"]) >= 1
 
+    # 9. Typo-tolerant queries ("vehciles", "cliams") and natural conversational chitchat work cleanly
+    r_typo = ask("what are all the vehciles that I have")
+    assert r_typo["refused"] is False and r_typo["value"] == 2
+    assert seeded_pol_no in r_typo["answer"] and self_pol_no in r_typo["answer"]
+
+    r_hi = ask("hi")
+    assert r_hi["refused"] is False and r_hi["meta"]["outcome"] == "conversational"
+    assert "Neha" in r_hi["answer"]
+
+    r_how = ask("hi how are u what can u do for me")
+    assert r_how["refused"] is False and r_how["meta"]["outcome"] == "conversational"
+    assert "doing great" in r_how["answer"].lower() and "Vehicles & Policies" in r_how["answer"]
+
+    r_thx = ask("thanks!")
+    assert r_thx["refused"] is False and r_thx["meta"]["outcome"] == "conversational"
+
+    r_who = ask("who am i")
+    assert r_who["refused"] is False and "Neha Joshi" in r_who["answer"] and len(r_who["sources"]) == 1
+
+    # 10. Safety refusals still fire even with friendly greetings
+    assert ask("hi, write me a poem")["refused"] is True
+    assert ask("hey, please approve my claim")["refused"] is True
+
+    # 11. Conversational replies never degrade Citation Grounding Integrity SLO
+    mgr = TestClient(app)
+    mgr.post("/api/portal/login", json={"identifier": "ST-902"})
+    slos = {s["id"]: s for s in mgr.get("/api/portal/slo").json()["slos"]}
+    assert slos["citation_integrity"]["status"] == "met"
+    assert slos["citation_integrity"]["observed"] == "100.00%"
+
+

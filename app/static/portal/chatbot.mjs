@@ -452,7 +452,27 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
     const isCustomer = currentUser?.role === 'customer';
     const intent = meta?.intent || '';
 
-    if (claimNo && !response.refused) {
+    if (meta?.outcome === 'conversational' && (meta?.topic === 'greeting' || meta?.topic === 'capabilities' || meta?.topic === 'smalltalk')) {
+      if (isCustomer) {
+        chips.push(
+          { label: 'My insured vehicles', question: 'What vehicles do I have?' },
+          { label: 'My claims', question: 'What claims do I have?' },
+          { label: 'Intimation deadline', question: 'How many hours do I have to intimate a claim?' },
+        );
+      } else {
+        chips.push(
+          { label: 'Claims awaiting manager', question: 'How many claims are waiting for a claims manager?' },
+          { label: 'Tyre depreciation rule', question: 'What is the depreciation rate for tyres under wording v4?' },
+          { label: 'Intimation deadline', question: 'What is the claim intimation deadline under wording v4?' },
+        );
+      }
+    } else if (meta?.topic === 'customer_vehicles' && !response.refused) {
+      const pols = [...new Set(((response.answer || '').match(/\b(?:LS-PC-\d{2}-\d{6}|LS-SELF-[A-F0-9]{6})\b/gi) || []))];
+      if (pols[0]) {
+        chips.push({ label: `Check IDV (${pols[0]})`, question: `What is the IDV for ${pols[0]}?` });
+        chips.push({ label: `Expiry (${pols[0]})`, question: `When does ${pols[0]} expire?` });
+      }
+    } else if (claimNo && !response.refused) {
       const valLower = String(response.value || '').toLowerCase();
       if (intent === 'claim_status' && PAYOUT_OK_STATUSES.has(valLower)) {
         chips.push({
@@ -492,11 +512,14 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
 
   function appendAssistantCard({ response, speech }) {
     removePending();
-    const outcome = classifyReply(response);
-    const copy = OUTCOME_COPY[outcome] || { label: 'Response', headline: null };
+    const meta = lastMeta;
+    const isConversational = !response.refused && meta?.outcome === 'conversational';
+    const outcome = isConversational ? 'conversational' : classifyReply(response);
+    const copy = isConversational
+      ? { label: 'Assistant', headline: null }
+      : (OUTCOME_COPY[outcome] || { label: 'Response', headline: null });
     const shownVal = displayValue(response);
     const checks = groundingChecks(response);
-    const meta = lastMeta;
 
     // Track active case context when a claim ID is answered (not refused)
     if (!response.refused) {
@@ -570,49 +593,51 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
     }
 
     // Collapsed Judge Audit Drawer (contract checks, exact verbatim sources, handbook, latency)
-    const passCount = checks.filter((c) => c.status === 'pass').length;
-    const allPass = passCount === checks.length;
-    const details = document.createElement('details');
-    details.className = 'msg-audit';
-    const summary = document.createElement('summary');
-    const sumLeft = elNode('span', 'audit-sum-left');
-    sumLeft.append(
-      elNode('span', `audit-dot${allPass ? ' ok' : ' warn'}`),
-      document.createTextNode(`Audit trace · ${passCount}/${checks.length} checks`),
-    );
-    const sumRight = elNode('span', 'audit-sum-right');
-    if (meta?.total_ms != null) sumRight.append(elNode('span', 'mono', `${Math.round(meta.total_ms)} ms`));
-    sumRight.append(elNode('span', 'audit-chev', '▾'));
-    summary.append(sumLeft, sumRight);
-    details.append(summary);
+    if (!isConversational) {
+      const passCount = checks.filter((c) => c.status === 'pass').length;
+      const allPass = passCount === checks.length;
+      const details = document.createElement('details');
+      details.className = 'msg-audit';
+      const summary = document.createElement('summary');
+      const sumLeft = elNode('span', 'audit-sum-left');
+      sumLeft.append(
+        elNode('span', `audit-dot${allPass ? ' ok' : ' warn'}`),
+        document.createTextNode(`Audit trace · ${passCount}/${checks.length} checks`),
+      );
+      const sumRight = elNode('span', 'audit-sum-right');
+      if (meta?.total_ms != null) sumRight.append(elNode('span', 'mono', `${Math.round(meta.total_ms)} ms`));
+      sumRight.append(elNode('span', 'audit-chev', '▾'));
+      summary.append(sumLeft, sumRight);
+      details.append(summary);
 
-    const auditBody = elNode('div', 'audit-body');
-    if (response.sources.length > 0) {
-      const ul = elNode('ul', 'source-chips');
-      for (const raw of response.sources) ul.append(elNode('li', '', raw));
-      auditBody.append(ul);
-    }
-    const checkList = elNode('ul', 'check-mini');
-    for (const c of checks) {
-      const li = elNode('li', '', `${c.status === 'pass' ? '✓' : '!'} ${c.text}`);
-      li.dataset.status = c.status;
-      checkList.append(li);
-    }
-    if (speech?.speak) checkList.append(elNode('li', '', '✓ Read aloud on device'));
-    auditBody.append(checkList);
+      const auditBody = elNode('div', 'audit-body');
+      if (response.sources.length > 0) {
+        const ul = elNode('ul', 'source-chips');
+        for (const raw of response.sources) ul.append(elNode('li', '', raw));
+        auditBody.append(ul);
+      }
+      const checkList = elNode('ul', 'check-mini');
+      for (const c of checks) {
+        const li = elNode('li', '', `${c.status === 'pass' ? '✓' : '!'} ${c.text}`);
+        li.dataset.status = c.status;
+        checkList.append(li);
+      }
+      if (speech?.speak) checkList.append(elNode('li', '', '✓ Read aloud on device'));
+      auditBody.append(checkList);
 
-    if (meta) {
-      const metaBits = [
-        meta.handbook ? `handbook: ${meta.handbook}` : null,
-        meta.planner ? `planner: ${meta.planner}` : null,
-        meta.as_of ? `as_of: ${meta.as_of}` : null,
-        meta.request_id ? `req: ${meta.request_id}` : null,
-      ].filter(Boolean);
-      if (metaBits.length) auditBody.append(elNode('p', 'audit-meta mono', metaBits.join(' · ')));
-    }
+      if (meta) {
+        const metaBits = [
+          meta.handbook ? `handbook: ${meta.handbook}` : null,
+          meta.planner ? `planner: ${meta.planner}` : null,
+          meta.as_of ? `as_of: ${meta.as_of}` : null,
+          meta.request_id ? `req: ${meta.request_id}` : null,
+        ].filter(Boolean);
+        if (metaBits.length) auditBody.append(elNode('p', 'audit-meta mono', metaBits.join(' · ')));
+      }
 
-    details.append(auditBody);
-    card.append(details);
+      details.append(auditBody);
+      card.append(details);
+    }
     messagesEl.append(card);
 
     // Contextual Follow-Up Chips below latest reply

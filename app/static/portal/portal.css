@@ -2214,6 +2214,7 @@ code, kbd { font-family: var(--mono); }
 }
 .msg-bot[data-outcome="refused"], .msg-bot[data-outcome="error"] { border-left-color: var(--alert-ink); }
 .msg-bot[data-outcome="not_found"], .msg-bot[data-outcome="clarify"], .msg-bot[data-outcome="no_figure"] { border-left-color: var(--warn-ink); }
+.msg-bot[data-outcome="conversational"] { border-left-color: var(--brand); }
 
 .msg-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .msg-badge {
@@ -2229,6 +2230,7 @@ code, kbd { font-family: var(--mono); }
 }
 .msg-bot[data-outcome="refused"] .msg-badge, .msg-bot[data-outcome="error"] .msg-badge { background: var(--alert-bg); color: var(--alert-ink); }
 .msg-bot[data-outcome="not_found"] .msg-badge, .msg-bot[data-outcome="clarify"] .msg-badge, .msg-bot[data-outcome="no_figure"] .msg-badge { background: var(--warn-bg); color: var(--warn-ink); }
+.msg-bot[data-outcome="conversational"] .msg-badge { background: rgba(124, 58, 237, 0.16); color: #C4B5FD; }
 
 .msg-tools { display: flex; align-items: center; gap: 6px; }
 .msg-tool-btn {
@@ -2262,7 +2264,7 @@ code, kbd { font-family: var(--mono); }
 .msg-figure { margin: 0; font-size: 1.18rem; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--ink); }
 .msg-figure.is-muted { font-size: 0.94rem; color: var(--ink-2); }
 
-.msg-text { margin: 0; font-size: 0.855rem; line-height: 1.56; color: var(--ink); overflow-wrap: anywhere; }
+.msg-text { margin: 0; font-size: 0.855rem; line-height: 1.56; color: var(--ink); overflow-wrap: anywhere; white-space: pre-line; }
 .msg-text .amt { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .msg-text .rid { font-family: var(--mono); font-size: 0.86em; white-space: nowrap; }
 .rid-btn {

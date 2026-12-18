@@ -343,12 +343,18 @@ def _intake_rule_guidance(*, wording_version: str, cause: str, estimate_amount: 
     }
 
 
-def _set_session_cookie(response: Response, user_id: str, role: str) -> None:
+def _is_https_request(request: Request) -> bool:
+    proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    return proto == "https" or request.url.scheme == "https"
+
+
+def _set_session_cookie(response: Response, user_id: str, role: str, *, secure: bool = False) -> None:
     token = sign_session(user_id, role)
     response.set_cookie(
         key=SESSION_COOKIE,
         value=token,
         httponly=True,
+        secure=secure,
         samesite="lax",
         max_age=SESSION_TTL_S,
         path="/",
@@ -715,7 +721,7 @@ def build_portal_router(get_service: Callable[[], Any], store: PortalStore) -> A
         return {"accounts": accounts}
 
     @router.post("/register", status_code=201)
-    def register(req: RegisterRequest, response: Response) -> dict[str, Any]:
+    def register(req: RegisterRequest, request: Request, response: Response) -> dict[str, Any]:
         svc = get_service()
         email = req.email.strip().lower()
         if not _EMAIL_RE.fullmatch(email):
@@ -742,11 +748,11 @@ def build_portal_router(get_service: Callable[[], Any], store: PortalStore) -> A
         except DuplicateEmailError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-        _set_session_cookie(response, profile["id"], profile["role"])
+        _set_session_cookie(response, profile["id"], profile["role"], secure=_is_https_request(request))
         return {"user": _public_session_profile(profile)}
 
     @router.post("/login")
-    def login(req: LoginRequest, response: Response) -> dict[str, Any]:
+    def login(req: LoginRequest, request: Request, response: Response) -> dict[str, Any]:
         svc = get_service()
         ident = req.identifier.strip()
 
@@ -761,7 +767,7 @@ def build_portal_router(get_service: Callable[[], Any], store: PortalStore) -> A
             profile = store.authenticate(ident, req.password)
             if profile is None:
                 raise HTTPException(status_code=401, detail="Invalid email or password.")
-            _set_session_cookie(response, profile["id"], profile["role"])
+            _set_session_cookie(response, profile["id"], profile["role"], secure=_is_https_request(request))
             return {"user": _public_session_profile(profile)}
 
         # 2. Seeded read-only LaneSure directory account (demo / benchmark IDs & emails)
@@ -771,7 +777,7 @@ def build_portal_router(get_service: Callable[[], Any], store: PortalStore) -> A
                 status_code=401,
                 detail="No LaneSure account matched that ID or email. Try a Customer ID (CU-…), Staff ID (ST-…), registered email, or create a new account.",
             )
-        _set_session_cookie(response, profile["id"], profile["role"])
+        _set_session_cookie(response, profile["id"], profile["role"], secure=_is_https_request(request))
         return {"user": _public_session_profile(profile)}
 
     @router.post("/logout")
@@ -1015,6 +1021,20 @@ def build_portal_router(get_service: Callable[[], Any], store: PortalStore) -> A
             "garage": garage,
         }
 
+    @router.get("/slo")
+    def slo_metrics(request: Request) -> dict[str, Any]:
+        svc = get_service()
+        profile = _load_session_user(request, svc, store)
+        if profile["role"] not in ("claims_manager", "claims_executive"):
+            raise HTTPException(status_code=403, detail="Reliability & SLO telemetry is restricted to Claims Desk staff.")
+        return {
+            "as_of": svc.as_of.isoformat(),
+            "service": "lanesure-claims-desk",
+            "model_mode": svc.model_mode,
+            "payout_gate_verified": bool(svc.payout_authority and not svc.payout_authority.problems),
+            **svc.telemetry.snapshot(recent_limit=25),
+        }
+
     @router.post("/ask")
     def portal_ask(req: PortalAskRequest, request: Request) -> JSONResponse:
         svc = get_service()
@@ -1029,6 +1049,7 @@ def build_portal_router(get_service: Callable[[], Any], store: PortalStore) -> A
             conversation_id=req.conversation_id,
         )
         resp, trace = svc.ask_traced(ask_req)
+        svc.telemetry.record_ask(resp, trace, channel="portal", http_ok=True)
         return JSONResponse({
             **resp.model_dump(),
             "meta": {

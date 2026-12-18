@@ -34,6 +34,7 @@ from inference import Completion, InferenceAdapter, InferenceConfig, InferenceEr
 from payout_gate import PayoutAuthority, load_payout_authority
 from planner import PAYLOAD_KEYS, ModelPlanner, RulesPlanner
 from routeplan import PlanInvalid, RoutePlan, check_ids_grounded
+from telemetry import TelemetryTracker
 
 log = logging.getLogger("claimsdesk")
 DEFAULT_AS_OF = date(2026, 12, 18)  # hackathon/DATA.md: treat "today" as 18 December 2026
@@ -109,6 +110,7 @@ class AskService:
     memory: ConversationMemory = field(default_factory=ConversationMemory)
     request_budget_s: float = 50.0
     payout_authority: PayoutAuthority | None = None  # scoped payout gate; None keeps the fail-closed default
+    telemetry: TelemetryTracker = field(default_factory=TelemetryTracker)
 
     def ask(self, req: AskRequest) -> AskResponse:
         return self.ask_traced(req)[0]
@@ -233,9 +235,27 @@ def create_app(get_service: Callable[[], AskService], *, portal_store=None):
 
     app = FastAPI(title="LaneSure claims desk", docs_url="/docs")
 
+    @app.get("/healthz")
+    def healthz() -> dict:
+        svc = get_service()
+        as_of = svc.as_of.isoformat()
+        counts = svc.db.fetch_one("portal_overview_counts", as_of=as_of) or {}
+        return {
+            "status": "ok",
+            "service": "lanesure-claims-desk",
+            "as_of": as_of,
+            "read_only_db": "ok" if counts.get("claims", 0) >= 0 else "error",
+            "payout_gate_verified": bool(svc.payout_authority and not svc.payout_authority.problems),
+            "uptime_s": svc.telemetry.uptime_s,
+            "ask_requests_observed": svc.telemetry.total_requests,
+        }
+
     @app.post("/ask")
     def ask(req: AskRequest) -> dict:
-        return get_service().ask(req).model_dump()
+        svc = get_service()
+        resp, trace = svc.ask_traced(req)
+        svc.telemetry.record_ask(resp, trace, channel="api", http_ok=True)
+        return resp.model_dump()
 
     mount_portal(app, get_service, portal_store=portal_store)
     return app

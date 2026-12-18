@@ -60,6 +60,162 @@ QUERIES: dict[str, str] = {
     "customer_contact": "SELECT customer_id, phone, email FROM customers WHERE customer_id = :customer_id",
     # Fail-closed gate input only: never projected into an answer (auth.ScopedReader.fraud_flag_for_gate).
     "claim_fraud_flag": "SELECT fraud_flag FROM claims WHERE claim_no = :claim_no",
+    # --- Portal read-only queries (all named + parameterized; never select remarks or free-text) ---
+    "portal_customer_by_id": (
+        "SELECT customer_id, full_name, phone, email, city, preferred_language "
+        "FROM customers WHERE UPPER(customer_id) = UPPER(:customer_id)"
+    ),
+    "portal_customer_by_email": (
+        "SELECT customer_id, full_name, phone, email, city, preferred_language "
+        "FROM customers WHERE LOWER(email) = LOWER(:email)"
+    ),
+    "portal_staff_by_id": (
+        "SELECT staff_id, full_name, role, city, email "
+        "FROM staff WHERE UPPER(staff_id) = UPPER(:staff_id)"
+    ),
+    "portal_staff_by_email": (
+        "SELECT staff_id, full_name, role, city, email "
+        "FROM staff WHERE LOWER(email) = LOWER(:email)"
+    ),
+    "portal_overview_counts": (
+        "SELECT "
+        "(SELECT COUNT(*) FROM customers) AS customers, "
+        "(SELECT COUNT(*) FROM policies) AS policies, "
+        "(SELECT COUNT(*) FROM claims WHERE loss_date <= :as_of) AS claims, "
+        "(SELECT COUNT(*) FROM claims WHERE status = 'settled' AND loss_date <= :as_of) AS settled_claims, "
+        "(SELECT COUNT(*) FROM garages) AS garages, "
+        "(SELECT COUNT(*) FROM staff) AS staff"
+    ),
+    "portal_demo_customers": (
+        "SELECT cu.customer_id, cu.full_name, cu.city, "
+        "COUNT(DISTINCT p.policy_no) AS policy_count, COUNT(DISTINCT c.claim_no) AS claim_count "
+        "FROM customers cu "
+        "JOIN policies p ON p.customer_id = cu.customer_id "
+        "JOIN claims c ON c.policy_no = p.policy_no "
+        "GROUP BY cu.customer_id "
+        "ORDER BY claim_count DESC, cu.customer_id ASC LIMIT :limit"
+    ),
+    "portal_demo_staff_by_role": (
+        "SELECT staff_id, full_name, role, city FROM staff "
+        "WHERE role = :role ORDER BY staff_id ASC LIMIT :limit"
+    ),
+    "portal_customer_policies": (
+        "SELECT policy_no, customer_id, start_date, end_date, wording_version, make, model, engine_cc, "
+        "registration_no, registration_date, idv, voluntary_deductible, addons, ncb_pct, premium, channel "
+        "FROM policies WHERE customer_id = :customer_id ORDER BY start_date DESC, policy_no ASC"
+    ),
+    "portal_customer_claims": (
+        "SELECT c.claim_no, c.policy_no, c.loss_date, c.intimation_date, c.cause, c.loss_city, c.garage_id, "
+        "c.mode, c.status, c.estimate_amount, c.payable_amount, c.rejection_reason, c.last_updated, "
+        "p.make, p.model, p.registration_no, p.wording_version, p.addons, "
+        "g.name AS garage_name, g.city AS garage_city, "
+        "(SELECT COALESCE(SUM(pay.amount), 0) FROM payments pay WHERE pay.claim_no = c.claim_no AND pay.paid_on <= :as_of) AS paid_as_of, "
+        "(SELECT MAX(s.survey_date) FROM surveys s WHERE s.claim_no = c.claim_no AND s.survey_date <= :as_of) AS last_survey_date "
+        "FROM claims c "
+        "JOIN policies p ON p.policy_no = c.policy_no "
+        "LEFT JOIN garages g ON g.garage_id = c.garage_id "
+        "WHERE p.customer_id = :customer_id AND c.loss_date <= :as_of "
+        "ORDER BY c.loss_date DESC, c.claim_no DESC"
+    ),
+    "portal_customer_grievances": (
+        "SELECT grievance_id, customer_id, claim_no, raised_on, channel, status "
+        "FROM grievances WHERE customer_id = :customer_id AND raised_on <= :as_of "
+        "ORDER BY raised_on DESC, grievance_id DESC"
+    ),
+    "portal_claim_status_counts": (
+        "SELECT status, COUNT(*) AS count FROM claims "
+        "WHERE loss_date <= :as_of GROUP BY status ORDER BY count DESC"
+    ),
+    "portal_city_counts": (
+        "SELECT loss_city AS city, COUNT(*) AS total, "
+        "SUM(CASE WHEN status = 'settled' THEN 1 ELSE 0 END) AS settled, "
+        "SUM(CASE WHEN status = 'referred' THEN 1 ELSE 0 END) AS referred "
+        "FROM claims WHERE loss_date <= :as_of GROUP BY loss_city ORDER BY total DESC LIMIT :limit"
+    ),
+    "portal_settled_payout_sum": (
+        "SELECT COALESCE(SUM(amount), 0) AS total_paid, COUNT(*) AS payment_count "
+        "FROM payments WHERE paid_on <= :as_of"
+    ),
+    "portal_fraud_count": (
+        "SELECT COUNT(*) AS count FROM claims WHERE fraud_flag = 1 AND loss_date <= :as_of"
+    ),
+    "portal_staff_claims": (
+        "SELECT c.claim_no, c.policy_no, c.loss_date, c.intimation_date, c.cause, c.loss_city, c.garage_id, "
+        "c.mode, c.status, c.estimate_amount, c.payable_amount, c.approver_id, c.rejection_reason, c.fraud_flag, "
+        "p.customer_id, p.make, p.model, p.wording_version, p.addons, p.idv, "
+        "cu.full_name AS customer_name, cu.phone AS customer_phone, cu.email AS customer_email, "
+        "g.name AS garage_name "
+        "FROM claims c "
+        "JOIN policies p ON p.policy_no = c.policy_no "
+        "JOIN customers cu ON cu.customer_id = p.customer_id "
+        "LEFT JOIN garages g ON g.garage_id = c.garage_id "
+        "WHERE c.loss_date <= :as_of "
+        "ORDER BY c.loss_date DESC, c.claim_no DESC LIMIT :limit"
+    ),
+    "portal_claims_by_status": (
+        "SELECT c.claim_no, c.policy_no, c.loss_date, c.intimation_date, c.cause, c.loss_city, c.garage_id, "
+        "c.mode, c.status, c.estimate_amount, c.payable_amount, c.approver_id, c.rejection_reason, c.fraud_flag, "
+        "p.customer_id, p.make, p.model, p.wording_version, p.addons, p.idv, "
+        "cu.full_name AS customer_name, cu.phone AS customer_phone, cu.email AS customer_email, "
+        "g.name AS garage_name "
+        "FROM claims c "
+        "JOIN policies p ON p.policy_no = c.policy_no "
+        "JOIN customers cu ON cu.customer_id = p.customer_id "
+        "LEFT JOIN garages g ON g.garage_id = c.garage_id "
+        "WHERE c.status = :status AND c.loss_date <= :as_of "
+        "ORDER BY c.loss_date DESC, c.claim_no DESC LIMIT :limit"
+    ),
+    "portal_fraud_claims": (
+        "SELECT c.claim_no, c.policy_no, c.loss_date, c.intimation_date, c.cause, c.loss_city, c.garage_id, "
+        "c.mode, c.status, c.estimate_amount, c.payable_amount, c.approver_id, c.rejection_reason, c.fraud_flag, "
+        "p.customer_id, p.make, p.model, p.wording_version, p.addons, p.idv, "
+        "cu.full_name AS customer_name, cu.phone AS customer_phone, cu.email AS customer_email, "
+        "g.name AS garage_name "
+        "FROM claims c "
+        "JOIN policies p ON p.policy_no = c.policy_no "
+        "JOIN customers cu ON cu.customer_id = p.customer_id "
+        "LEFT JOIN garages g ON g.garage_id = c.garage_id "
+        "WHERE c.fraud_flag = 1 AND c.loss_date <= :as_of "
+        "ORDER BY c.loss_date DESC, c.claim_no DESC LIMIT :limit"
+    ),
+    "portal_garages": (
+        "SELECT garage_id, name, city, city_tier, rating FROM garages "
+        "ORDER BY city ASC, name ASC, garage_id ASC LIMIT :limit"
+    ),
+    "portal_garage_by_id": (
+        "SELECT garage_id, name, city, city_tier, rating FROM garages WHERE garage_id = :garage_id"
+    ),
+    "portal_staff_list": (
+        "SELECT staff_id, full_name, role, city, email FROM staff "
+        "ORDER BY role DESC, staff_id ASC LIMIT :limit"
+    ),
+    "portal_customer_payments": (
+        "SELECT pay.payment_id, pay.claim_no, pay.paid_on, pay.amount, pay.paid_to, pay.reference, "
+        "c.policy_no, p.make, p.model "
+        "FROM payments pay "
+        "JOIN claims c ON c.claim_no = pay.claim_no "
+        "JOIN policies p ON p.policy_no = c.policy_no "
+        "WHERE p.customer_id = :customer_id AND pay.paid_on <= :as_of "
+        "ORDER BY pay.paid_on DESC, pay.payment_id DESC LIMIT :limit"
+    ),
+    "portal_cause_counts": (
+        "SELECT cause, COUNT(*) AS count FROM claims "
+        "WHERE loss_date <= :as_of GROUP BY cause ORDER BY count DESC"
+    ),
+    "portal_mode_counts": (
+        "SELECT mode, COUNT(*) AS count FROM claims "
+        "WHERE loss_date <= :as_of GROUP BY mode ORDER BY count DESC"
+    ),
+    "portal_wording_counts": (
+        "SELECT p.wording_version AS version, COUNT(*) AS count "
+        "FROM claims c JOIN policies p ON p.policy_no = c.policy_no "
+        "WHERE c.loss_date <= :as_of GROUP BY p.wording_version ORDER BY p.wording_version ASC"
+    ),
+    "portal_high_value_pending": (
+        "SELECT COUNT(*) AS count FROM claims "
+        "WHERE status IN ('intimated', 'surveyed', 'assessed', 'referred', 'approved') "
+        "AND estimate_amount >= :threshold AND loss_date <= :as_of"
+    ),
 }
 
 # Tables each query reads, for citation checks ("database: <tables>").

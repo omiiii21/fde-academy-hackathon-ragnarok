@@ -1,0 +1,1843 @@
+// LaneSure General Insurance Portal — Interactive Landing, Verified Sign-In,
+// Enterprise Customer / Executive / Manager Dashboards & Audited Claim Dossier.
+// Every dynamic DOM node uses createElement + textContent (zero untrusted innerHTML).
+
+import { createPortalChatbot } from './chatbot.mjs';
+
+const ROLE_LABELS = {
+  customer: 'Policyholder',
+  claims_executive: 'Claims Executive',
+  claims_manager: 'Claims Manager',
+};
+
+const WORKSPACE_LABELS = {
+  customer: 'Customer Portal',
+  claims_executive: 'Executive Desk',
+  claims_manager: 'Manager Command',
+};
+
+const ADDON_NAMES = {
+  ZD: 'Nil Depreciation',
+  CON: 'Consumables',
+  EP: 'Engine Protect',
+};
+
+const LIFECYCLE_STAGES = ['intimated', 'surveyed', 'assessed', 'approved', 'settled'];
+const PIPELINE_ORDER = ['settled', 'approved', 'assessed', 'referred', 'surveyed', 'intimated', 'rejected'];
+
+const SPECIMENS = {
+  payout: {
+    title: 'Worked Payout Specimen · Clause C8',
+    tag: 'Wording v4 · Schedule A & B',
+    rows: [
+      { k: 'Replaced bumper (Plastic · 40% depreciation)', v: '₹9,000' },
+      { k: 'Replaced fender (Metal · 34 mo · 25% depreciation)', v: '₹12,000' },
+      { k: 'Assessed mechanic labour (0% depreciation)', v: '₹6,600' },
+      { k: 'Compulsory deductible (≤ 1500 cc · Schedule B)', v: '− ₹2,000', neg: true },
+      { k: 'Voluntary deductible (Policy schedule)', v: '− ₹2,000', neg: true },
+    ],
+    totalLabel: 'Admissible Payable',
+    totalVal: '₹23,600',
+    footLeft: '01_Policy_Wording_Private_Car_v4.pdf, clause C8',
+    footRight: 'Rounded once to nearest rupee',
+  },
+  wording: {
+    title: 'Governing Wording Matrix · Policy Start Date',
+    tag: 'Clause A1 & A2 · Manual 1.11',
+    rows: [
+      { k: 'Start 1 Apr 2025 – 30 Sep 2026', v: 'Wording v3 · 7-day intimation' },
+      { k: 'Start 1 Oct 2026 – 14 Dec 2026', v: 'Wording v4 · 48-hr intimation' },
+      { k: 'Start from 15 Dec 2026', v: 'Wording v5 · ₹5,000 consumables cap' },
+      { k: 'Mid-term loss in Dec on May policy', v: 'Still governed by Wording v3' },
+      { k: 'Conflicting FAQ vs. Policy Wording', v: 'Contract wording always prevails' },
+    ],
+    totalLabel: 'Selection Basis',
+    totalVal: 'Commencement Date',
+    footLeft: '01_Policy_Wording_Private_Car_v4.pdf, clause A2',
+    footRight: 'Never retroactively substituted',
+  },
+  privacy: {
+    title: 'Role Access & Privacy Boundary Matrix',
+    tag: 'Enforced Before Data Read',
+    rows: [
+      { k: 'Policyholder (CU-…)', v: 'Own policies, claims & grievances only' },
+      { k: 'Other customer record query', v: 'Refused · Zero existence leaked' },
+      { k: 'Claims Executive (ST-…)', v: 'Phone & email masked to last 4 digits' },
+      { k: 'Claims Manager (ST-…)', v: 'Full contact · Referrals · Fraud flags' },
+      { k: 'Approve / Edit / Write via Assistant', v: 'Declined for every role (mode=ro)' },
+    ],
+    totalLabel: 'Database Mode',
+    totalVal: 'Read-Only Verified',
+    footLeft: '04_Claims_Desk_SOP.docx, sections 5–8',
+    footRight: 'HttpOnly signed session',
+  },
+};
+
+const el = (tag, cls = '', text = null) => {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== null) n.textContent = text;
+  return n;
+};
+
+const fmtINR = (val) => {
+  if (val === null || val === undefined || val === '') return '—';
+  const n = Number(val);
+  if (!Number.isFinite(n)) return String(val);
+  return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(n);
+};
+
+const fmtCompactINR = (val) => {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return '—';
+  if (n >= 10000000) return `₹${(n / 10000000).toFixed(2)} Cr`;
+  if (n >= 100000) return `₹${(n / 100000).toFixed(2)} L`;
+  return fmtINR(n);
+};
+
+const fmtNum = (val) => {
+  const n = Number(val);
+  return Number.isFinite(n) ? new Intl.NumberFormat('en-IN').format(n) : '—';
+};
+
+const fmtCause = (c) => String(c || '').replace(/_/g, ' ');
+
+const initials = (name) => {
+  const parts = String(name || 'LS').trim().split(/\s+/).filter(Boolean);
+  return parts.length >= 2 ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase() : parts[0].slice(0, 2).toUpperCase();
+};
+
+const ICON_PATHS = {
+  home: 'M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+  shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z',
+  file: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6',
+  alert: 'M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z M12 9v4 M12 17h.01',
+  wrench: 'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z',
+  users: 'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2 M9 7a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M23 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75',
+  chat: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z',
+  phone: 'M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z',
+  search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z M21 21l-4.35-4.35',
+  clock: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M12 6v6l4 2',
+  mail: 'M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z M22 6l-10 7L2 6',
+  pin: 'M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z',
+  receipt: 'M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1-2-1z M8 7h8 M8 11h8 M8 15h5',
+};
+
+function svgIcon(name, cls = 'ic-sm') {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', cls);
+  for (const d of (ICON_PATHS[name] || ICON_PATHS.file).split(' M')) {
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', d.startsWith('M') ? d : `M${d}`);
+    svg.append(path);
+  }
+  return svg;
+}
+
+// --- Theme ------------------------------------------------------------------------------------------------
+
+const THEMES = ['auto', 'light', 'dark'];
+function initTheme() {
+  let saved = 'auto';
+  try { saved = localStorage.getItem('lanesure_theme') || 'auto'; } catch { /* ignore */ }
+  applyTheme(THEMES.includes(saved) ? saved : 'auto');
+  document.querySelectorAll('.theme-toggle').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const cur = document.documentElement.dataset.theme || 'auto';
+      const next = THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length];
+      applyTheme(next);
+      try { localStorage.setItem('lanesure_theme', next); } catch { /* ignore */ }
+    });
+  });
+}
+
+function applyTheme(mode) {
+  if (mode === 'auto') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = mode;
+}
+
+// --- Modern Web Guidance: Validation ARIA sync & :user-invalid fallback -----------------------------------
+
+function initFormValidation(form, announcer) {
+  const dirty = new WeakMap();
+  const flagged = new WeakSet();
+  const announced = new WeakSet();
+  let timer;
+  const supportsUserInvalid = CSS.supports?.('selector(:user-invalid)') ?? false;
+
+  const linkError = (field, shown) => {
+    const errId = field.dataset.error;
+    if (!errId) return;
+    const ids = (field.getAttribute('aria-describedby') || '').split(/\s+/).filter((id) => id && id !== errId);
+    if (shown) ids.push(errId);
+    if (ids.length) field.setAttribute('aria-describedby', ids.join(' '));
+    else field.removeAttribute('aria-describedby');
+  };
+
+  const announce = (field) => {
+    const errNode = document.getElementById(field.dataset.error || '');
+    if (!errNode || !announcer) return;
+    clearTimeout(timer);
+    announcer.textContent = '';
+    timer = setTimeout(() => { announcer.textContent = errNode.textContent.trim(); }, 350);
+  };
+
+  const sync = (field, shouldAnnounce = false) => {
+    if (!field.matches?.('input, select, textarea')) return;
+    const invalid = supportsUserInvalid
+      ? field.matches(':user-invalid')
+      : Boolean(dirty.get(field)?.blurred && !field.validity.valid);
+    if (!supportsUserInvalid && dirty.get(field)?.blurred) {
+      field.classList.toggle('user-invalid-fallback', !field.validity.valid);
+      field.classList.toggle('user-valid-fallback', field.validity.valid);
+    }
+    if (invalid) {
+      if (shouldAnnounce && !announced.has(field)) {
+        announce(field);
+        announced.add(field);
+      }
+      field.setAttribute('aria-invalid', 'true');
+      linkError(field, true);
+      flagged.add(field);
+    } else if (flagged.has(field) || field.getAttribute('aria-invalid') !== 'true') {
+      field.setAttribute('aria-invalid', 'false');
+      linkError(field, false);
+      flagged.delete(field);
+      announced.delete(field);
+    }
+  };
+
+  form.querySelectorAll('input, select, textarea').forEach((f) => f.setAttribute('aria-invalid', 'false'));
+  form.addEventListener('input', (e) => {
+    const st = dirty.get(e.target) || { interacted: false, blurred: false };
+    st.interacted = true;
+    dirty.set(e.target, st);
+    sync(e.target, false);
+  });
+  form.addEventListener('blur', (e) => {
+    const st = dirty.get(e.target) || { interacted: false, blurred: false };
+    st.blurred = true;
+    dirty.set(e.target, st);
+    sync(e.target, true);
+  }, true);
+  form.addEventListener('invalid', (e) => {
+    dirty.set(e.target, { interacted: true, blurred: true });
+    announced.add(e.target);
+    sync(e.target, false);
+  }, true);
+}
+
+// --- Native <dialog> light-dismiss fallback ---------------------------------------------------------------
+
+function initDialogFallback(dialog) {
+  dialog.addEventListener('close', () => { dialog.returnValue = ''; });
+  if (!('closedBy' in HTMLDialogElement.prototype)) {
+    const outside = (e) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let downOutside = false;
+    dialog.addEventListener('pointerdown', (e) => { downOutside = outside(e); });
+    dialog.addEventListener('pointerup', (e) => { if (downOutside && outside(e)) dialog.close(); });
+  }
+}
+
+// --- State & DOM Refs -------------------------------------------------------------------------------------
+
+const views = {
+  landing: document.getElementById('view-landing'),
+  login: document.getElementById('view-login'),
+  app: document.getElementById('view-app'),
+};
+
+const announcer = document.getElementById('a11y-announcer');
+const heroForm = document.getElementById('hero-lookup-form');
+const heroInput = document.getElementById('hero-identifier');
+const heroBtn = document.getElementById('hero-lookup-btn');
+const heroErr = document.getElementById('hero-lookup-error');
+
+const loginForm = document.getElementById('login-form');
+const loginInput = document.getElementById('login-identifier');
+const loginLabel = document.getElementById('login-id-label');
+const loginHint = document.getElementById('login-id-hint');
+const loginSubmit = document.getElementById('login-submit');
+const loginServerError = document.getElementById('login-server-error');
+const segCustomer = document.getElementById('seg-customer');
+const segStaff = document.getElementById('seg-staff');
+const demoListEl = document.getElementById('demo-account-list');
+
+const sidebar = document.getElementById('app-sidebar');
+const sidebarNav = document.getElementById('sidebar-nav');
+const workspaceBody = document.getElementById('workspace-body');
+const topbarTitle = document.getElementById('topbar-title');
+const topbarSub = document.getElementById('topbar-sub');
+const topbarScopeBadge = document.getElementById('topbar-scope-badge');
+const topbarAsOf = document.getElementById('topbar-as-of');
+
+const claimDialog = document.getElementById('claim-dialog');
+const claimDialogTitle = document.getElementById('claim-dialog-title');
+const claimDialogBody = document.getElementById('claim-dialog-body');
+const dialogAskBtn = document.getElementById('dialog-ask-btn');
+
+let activeUser = null;
+let activeDashboard = null;
+let demoAccountsByRole = {};
+let dialogClaimNo = null;
+
+const chatbot = createPortalChatbot();
+
+function showView(name, { roleHint = null } = {}) {
+  for (const [k, node] of Object.entries(views)) node.hidden = k !== name;
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  if (name === 'login') {
+    loginServerError.hidden = true;
+    setLoginSegment(roleHint === 'staff' ? 'staff' : 'customer');
+    loginInput.focus();
+  }
+}
+
+function setLoginSegment(mode) {
+  const isStaff = mode === 'staff';
+  segCustomer.setAttribute('aria-pressed', String(!isStaff));
+  segStaff.setAttribute('aria-pressed', String(isStaff));
+  loginLabel.textContent = isStaff ? 'Staff ID or LaneSure Email' : 'Customer ID or Registered Email';
+  loginHint.textContent = isStaff
+    ? 'Enter your Claims Desk Staff ID (ST-…) or @lanesure email'
+    : 'Enter your Policyholder ID (CU-…) or registered email';
+  loginInput.placeholder = isStaff ? 'ST-001 or staff@lanesure.in' : 'CU-10001 or name@example.com';
+}
+
+// --- API Helper -------------------------------------------------------------------------------------------
+
+async function apiJson(url, opts = {}) {
+  const res = await fetch(url, {
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: { Accept: 'application/json', ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
+    ...opts,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.detail || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+// --- Landing Interactive Specimen & Overview --------------------------------------------------------------
+
+function renderSpecimen(key) {
+  const spec = SPECIMENS[key] || SPECIMENS.payout;
+  document.getElementById('spec-head-title').textContent = spec.title;
+  document.getElementById('spec-head-tag').textContent = spec.tag;
+  document.getElementById('spec-total-label').textContent = spec.totalLabel;
+  document.getElementById('spec-total-val').textContent = spec.totalVal;
+  document.getElementById('spec-foot-left').textContent = spec.footLeft;
+  document.getElementById('spec-foot-right').textContent = spec.footRight;
+
+  const list = document.getElementById('spec-rows');
+  list.replaceChildren();
+  for (const row of spec.rows) {
+    const li = document.createElement('li');
+    li.append(el('span', 'specimen-k', row.k), el('span', `specimen-v${row.neg ? ' neg' : ''}`, row.v));
+    list.append(li);
+  }
+  document.querySelectorAll('[data-specimen]').forEach((btn) => {
+    btn.setAttribute('aria-pressed', String(btn.dataset.specimen === key));
+  });
+}
+
+async function loadOverview() {
+  try {
+    const data = await apiJson('/api/portal/overview');
+    document.getElementById('stat-policies').textContent = `${fmtNum(data.stats.policies)}+`;
+    document.getElementById('stat-settled').textContent = fmtNum(data.stats.settled_claims);
+    document.getElementById('stat-garages').textContent = fmtNum(data.stats.garages);
+    document.getElementById('stat-customers').textContent = fmtNum(data.stats.customers);
+    document.getElementById('stat-as-of').textContent = data.as_of;
+    document.getElementById('footer-as-of').textContent = data.as_of;
+  } catch { /* keep placeholders */ }
+}
+
+async function loadDemoAccounts() {
+  try {
+    const { accounts } = await apiJson('/api/portal/demo-accounts');
+    demoAccountsByRole = {};
+    demoListEl.replaceChildren();
+    for (const acc of accounts) {
+      demoAccountsByRole[acc.role] = acc;
+      const btn = el('button', 'demo-account-btn');
+      btn.type = 'button';
+      const top = el('div', 'demo-account-top');
+      top.append(
+        el('span', 'demo-account-name', `${acc.full_name} · ${ROLE_LABELS[acc.role] || acc.role}`),
+        el('span', 'demo-account-id', acc.id),
+      );
+      btn.append(top, el('span', 'demo-account-summary', `${acc.city} · ${acc.summary}`));
+      btn.addEventListener('click', () => performLogin(acc.id));
+      demoListEl.append(btn);
+    }
+  } catch {
+    demoListEl.replaceChildren(el('p', 'muted-sm', 'Enter a valid Customer ID (CU-…) or Staff ID (ST-…) above.'));
+  }
+}
+
+// --- Auth Flow --------------------------------------------------------------------------------------------
+
+async function performLogin(identifier, { fromHero = false } = {}) {
+  loginServerError.hidden = true;
+  heroErr.hidden = true;
+  if (fromHero) {
+    heroBtn.disabled = true;
+    heroBtn.textContent = 'Checking…';
+  } else {
+    loginSubmit.disabled = true;
+    loginSubmit.textContent = 'Verifying…';
+  }
+  try {
+    const { user } = await apiJson('/api/portal/login', {
+      method: 'POST',
+      body: JSON.stringify({ identifier: identifier.trim() }),
+    });
+    activeUser = user;
+    await openAuthenticatedPortal();
+  } catch (err) {
+    if (fromHero) {
+      heroErr.textContent = err.message;
+      heroErr.hidden = false;
+      heroInput.focus();
+    } else {
+      loginServerError.textContent = err.message;
+      loginServerError.hidden = false;
+      loginInput.focus();
+    }
+  } finally {
+    heroBtn.disabled = false;
+    heroBtn.textContent = 'Open Portal →';
+    loginSubmit.disabled = false;
+    loginSubmit.textContent = 'Continue to Portal';
+  }
+}
+
+async function openAuthenticatedPortal() {
+  activeDashboard = await apiJson('/api/portal/dashboard');
+  renderSidebarChrome(activeUser, activeDashboard.as_of);
+  buildRoleWorkspace(activeUser, activeDashboard);
+  chatbot.setSession(activeUser, activeDashboard.prompts || []);
+  showView('app');
+}
+
+async function handleLogout({ goToLogin = false } = {}) {
+  try { await apiJson('/api/portal/logout', { method: 'POST' }); } catch { /* ignore */ }
+  activeUser = null;
+  activeDashboard = null;
+  chatbot.clearSession();
+  loginInput.value = '';
+  heroInput.value = '';
+  sidebar.classList.remove('is-open');
+  showView(goToLogin ? 'login' : 'landing');
+}
+
+// --- Sidebar & Topbar Chrome ------------------------------------------------------------------------------
+
+function renderSidebarChrome(user, asOf) {
+  document.getElementById('sidebar-role-label').textContent = WORKSPACE_LABELS[user.role] || 'Portal';
+  document.getElementById('user-avatar').textContent = initials(user.full_name);
+  document.getElementById('user-display-name').textContent = user.full_name;
+  document.getElementById('user-display-sub').textContent = `${user.id} · ${ROLE_LABELS[user.role] || user.role}`;
+  topbarAsOf.textContent = `As of ${asOf}`;
+
+  topbarScopeBadge.className = 'scope-badge';
+  if (user.role === 'customer') {
+    topbarScopeBadge.classList.add('info');
+    topbarScopeBadge.textContent = 'Own records only';
+  } else if (user.role === 'claims_executive') {
+    topbarScopeBadge.classList.add('warn');
+    topbarScopeBadge.textContent = 'Contacts masked (last 4)';
+  } else {
+    topbarScopeBadge.classList.add('ok');
+    topbarScopeBadge.textContent = 'Full Manager access';
+  }
+}
+
+function renderSidebarNavigation(sections) {
+  sidebarNav.replaceChildren();
+  const navBtns = new Map();
+
+  const selectSection = (id, opts = {}) => {
+    const sec = sections.find((s) => s.id === id) || sections[0];
+    if (!sec) return;
+    for (const [key, btn] of navBtns.entries()) {
+      if (key === sec.id) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
+    }
+    topbarTitle.textContent = sec.title;
+    topbarSub.textContent = sec.subtitle;
+    workspaceBody.replaceChildren(sec.render(opts));
+    sidebar.classList.remove('is-open');
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+
+  let lastGroup = null;
+  for (const s of sections) {
+    if (s.group && s.group !== lastGroup) {
+      sidebarNav.append(el('div', 'sidebar-section-label', s.group));
+      lastGroup = s.group;
+    }
+    const btn = el('button', 'nav-item');
+    btn.type = 'button';
+    const left = el('span', 'nav-item-left');
+    left.append(svgIcon(s.icon, 'ic-sm'), el('span', '', s.label));
+    btn.append(left);
+    if (s.badge !== undefined && s.badge !== null) btn.append(el('span', 'nav-count', String(s.badge)));
+    btn.addEventListener('click', () => selectSection(s.id));
+    sidebarNav.append(btn);
+    navBtns.set(s.id, btn);
+  }
+
+  selectSection(sections[0].id);
+  return { selectSection };
+}
+
+// --- Architectural Dashboard Primitives -------------------------------------------------------------------
+
+function buildKpiStrip(items) {
+  const strip = el('section', 'kpi-strip');
+  strip.setAttribute('aria-label', 'Key metrics');
+  for (const item of items) {
+    const cell = el('div', 'kpi-cell');
+    const head = el('div', 'kpi-head');
+    head.append(el('span', 'kpi-label', item.label), el('span', `kpi-dot${item.tone ? ` ${item.tone}` : ''}`));
+    cell.append(head, el('p', 'kpi-value', item.value));
+    if (item.sub) cell.append(el('p', 'kpi-sub', item.sub));
+    strip.append(cell);
+  }
+  return strip;
+}
+
+function statusPill(status) {
+  const s = String(status || 'unknown').toLowerCase();
+  return el('span', `status-pill status-${s}`, s);
+}
+
+function buildLifecycleStepper(status, dates = {}) {
+  const s = String(status || '').toLowerCase();
+  const ol = el('ol', 'stepper');
+  const idx = s === 'referred' ? 2 : LIFECYCLE_STAGES.indexOf(s);
+  const stageDates = [
+    dates.intimation_date || dates.loss_date || '',
+    dates.survey_date || '',
+    '',
+    '',
+    dates.paid_on || '',
+  ];
+  LIFECYCLE_STAGES.forEach((stage, i) => {
+    const li = el('li', 'stepper-step');
+    if (s === 'rejected') {
+      if (i === 0) li.classList.add('is-done');
+      else if (i === 1) li.classList.add('is-warn');
+    } else if (idx >= 0) {
+      if (i < idx) li.classList.add('is-done');
+      else if (i === idx) li.classList.add(s === 'referred' ? 'is-warn' : 'is-current');
+    }
+    const lbl = stage === 'assessed' && s === 'referred' ? 'Referred' : stage;
+    li.append(el('div', 'stepper-bar'), el('span', 'stepper-label', lbl));
+    if (stageDates[i]) li.append(el('span', 'stepper-date', stageDates[i]));
+    ol.append(li);
+  });
+  return ol;
+}
+
+function buildPipelinePanel(statusCounts, total, { onSelectStatus = null, analytics = null } = {}) {
+  const panel = el('section', 'surface-panel');
+  const head = el('div', 'panel-head');
+  const left = el('div');
+  left.append(
+    el('h3', 'panel-title', 'Claim Lifecycle Pipeline'),
+    el('p', 'panel-sub', `${fmtNum(total)} claims across all stages · Click a status to filter`),
+  );
+  head.append(left);
+  panel.append(head);
+
+  const pad = el('div', 'surface-panel-pad');
+  const bar = el('div', 'stacked-bar');
+  bar.setAttribute('role', 'img');
+  bar.setAttribute('aria-label', 'Proportional claim status distribution');
+  const safeTotal = Math.max(total, 1);
+
+  for (const st of PIPELINE_ORDER) {
+    const n = statusCounts[st] || 0;
+    if (!n) continue;
+    const seg = el('div', `stacked-seg seg-${st}`);
+    seg.style.width = `${(n / safeTotal) * 100}%`;
+    seg.title = `${st}: ${n} (${Math.round((n / safeTotal) * 100)}%)`;
+    bar.append(seg);
+  }
+  pad.append(bar);
+
+  const legend = el('div', 'legend-grid');
+  for (const st of PIPELINE_ORDER) {
+    const n = statusCounts[st] || 0;
+    const btn = el('button', 'legend-btn');
+    btn.type = 'button';
+    const l = el('span', 'legend-left');
+    l.append(el('span', `legend-swatch seg-${st}`), document.createTextNode(st));
+    btn.append(l, el('span', 'legend-val', fmtNum(n)));
+    if (onSelectStatus) btn.addEventListener('click', () => onSelectStatus(st));
+    legend.append(btn);
+  }
+  pad.append(legend);
+
+  if (analytics?.wordings?.length) {
+    const mini = el('dl', 'split-mini-stats');
+    for (const w of analytics.wordings) {
+      const box = el('div', 'mini-stat');
+      box.append(el('dt', '', `Wording ${w.version}`), el('dd', '', `${fmtNum(w.count)} claims`));
+      mini.append(box);
+    }
+    pad.append(mini);
+  }
+
+  panel.append(pad);
+  return panel;
+}
+
+function buildAnalyticsMixPanel(analytics, totalClaims) {
+  const panel = el('section', 'surface-panel');
+  const head = el('div', 'panel-head');
+  const left = el('div');
+  left.append(
+    el('h3', 'panel-title', 'Cause & Settlement Mode Mix'),
+    el('p', 'panel-sub', 'Breakdown of reported losses and workshop modes'),
+  );
+  head.append(left);
+  panel.append(head);
+
+  const pad = el('div', 'surface-panel-pad');
+  const list = el('div', 'prop-list');
+  const denom = Math.max(totalClaims, 1);
+
+  for (const c of (analytics?.causes || [])) {
+    const pct = Math.round((c.count / denom) * 100);
+    const row = el('div', 'prop-row');
+    const h = el('div', 'prop-head');
+    h.append(el('span', 'prop-label', fmtCause(c.cause)));
+    const st = el('span', 'prop-stat');
+    st.append(document.createTextNode(fmtNum(c.count)), el('span', 'prop-sub', `${pct}%`));
+    h.append(st);
+    const tr = el('div', 'prop-track');
+    const fill = el('div', `prop-fill${c.cause === 'collision' ? '' : ' warn'}`);
+    fill.style.width = `${pct}%`;
+    tr.append(fill);
+    row.append(h, tr);
+    list.append(row);
+  }
+  pad.append(list);
+
+  const modes = analytics?.modes || [];
+  if (modes.length) {
+    const mini = el('dl', 'split-mini-stats');
+    for (const m of modes) {
+      const pct = Math.round((m.count / denom) * 100);
+      const box = el('div', 'mini-stat');
+      box.append(el('dt', '', m.mode), el('dd', '', `${pct}% (${fmtNum(m.count)})`));
+      mini.append(box);
+    }
+    pad.append(mini);
+  }
+
+  panel.append(pad);
+  return panel;
+}
+
+function buildCityExposurePanel(cities, { onViewReferrals = null } = {}) {
+  const panel = el('section', 'surface-panel');
+  const head = el('div', 'panel-head');
+  const left = el('div');
+  left.append(
+    el('h3', 'panel-title', 'Top Regional Claim Exposure'),
+    el('p', 'panel-sub', 'Highest volume cities by settled & referred counts'),
+  );
+  head.append(left);
+  if (onViewReferrals) {
+    const btn = el('button', 'text-link', 'View Referrals →');
+    btn.type = 'button';
+    btn.addEventListener('click', onViewReferrals);
+    head.append(btn);
+  }
+  panel.append(head);
+
+  const pad = el('div', 'surface-panel-pad');
+  const list = el('div', 'prop-list');
+  const maxT = Math.max(...cities.map((c) => c.total), 1);
+
+  for (const c of cities.slice(0, 6)) {
+    const row = el('div', 'prop-row');
+    const h = el('div', 'prop-head');
+    h.append(el('span', 'prop-label', c.city));
+    const st = el('span', 'prop-stat');
+    st.append(
+      document.createTextNode(`${fmtNum(c.total)}`),
+      el('span', 'prop-sub', `${c.settled} settled · ${c.referred} referred`),
+    );
+    h.append(st);
+    const tr = el('div', 'prop-track');
+    const fill = el('div', 'prop-fill ok');
+    fill.style.width = `${Math.round((c.total / maxT) * 100)}%`;
+    tr.append(fill);
+    row.append(h, tr);
+    list.append(row);
+  }
+  pad.append(list);
+  panel.append(pad);
+  return panel;
+}
+
+// --- Role Workspace Assembly ------------------------------------------------------------------------------
+
+function buildRoleWorkspace(user, dash) {
+  if (user.role === 'customer') {
+    const navApi = renderSidebarNavigation([
+      {
+        id: 'overview', group: 'My Account', label: 'Overview', icon: 'home',
+        title: `Welcome back, ${user.full_name}`,
+        subtitle: `${user.city} · Policyholder ${user.id}`,
+        render: () => renderCustomerOverview(user, dash, (id) => navApi.selectSection(id)),
+      },
+      {
+        id: 'policies', group: 'My Account', label: 'My Policies', icon: 'shield', badge: dash.policies.length,
+        title: 'My Motor Policies',
+        subtitle: 'Active private car coverage governed strictly by policy start date',
+        render: () => renderCustomerPoliciesView(dash.policies),
+      },
+      {
+        id: 'claims', group: 'My Account', label: 'My Claims', icon: 'file', badge: dash.claims.length,
+        title: 'My Claims',
+        subtitle: `Claims and status history as of ${dash.as_of}`,
+        render: () => renderCustomerClaimsPanel(dash.claims),
+      },
+      {
+        id: 'payments', group: 'My Account', label: 'Payments', icon: 'receipt', badge: (dash.payments || []).length,
+        title: 'Settlement Payments & Receipts',
+        subtitle: `Disbursements recorded on your claims as of ${dash.as_of}`,
+        render: () => renderCustomerPaymentsPanel(dash.payments || []),
+      },
+      {
+        id: 'grievances', group: 'Support', label: 'Grievances', icon: 'chat', badge: dash.grievances.length,
+        title: 'Grievance Redressal',
+        subtitle: '3-day acknowledgement · 15-day resolution SLA (Clauses R2–R3)',
+        render: () => renderCustomerGrievancesPanel(dash.grievances),
+      },
+      {
+        id: 'help', group: 'Support', label: 'Helpline & Contact', icon: 'phone',
+        title: 'Contact & Claims Support',
+        subtitle: '24×7 Toll-Free Motor Helpline & verified Claims Desk Assistant',
+        render: () => renderInAppDirectory([
+          { icon: 'phone', k: '24×7 Toll-Free Motor Helpline', v: '1800-266-5263', meta: 'Accident intimation, cashless garage authorization, and flatbed towing assistance.' },
+          { icon: 'mail', k: 'Claims Desk Email', v: 'claims@lanesure.in', meta: `Quote Customer ID ${user.id} and your Claim Number when sharing documents.` },
+          { icon: 'clock', k: 'Grievance Redressal SLA', v: '3-Day Acknowledgement · 15-Day Resolution', meta: 'Escalations go to the Grievance Officer under Clauses R2 & R3.' },
+          { icon: 'pin', k: 'Registered Office', v: 'Bellandur, Outer Ring Road, Bengaluru 560103', meta: 'LaneSure General Insurance Ltd.' },
+        ], true),
+      },
+    ]);
+    return;
+  }
+
+  if (user.role === 'claims_manager') {
+    const navApi = renderSidebarNavigation([
+      {
+        id: 'overview', group: 'Command', label: 'Overview', icon: 'home',
+        title: 'Claims Operations Command',
+        subtitle: `${user.full_name} · ${user.city} · Claims Manager (${user.id})`,
+        render: () => renderManagerOverview(dash, (id, opts) => navApi.selectSection(id, opts)),
+      },
+      {
+        id: 'referrals', group: 'Priority Queues', label: 'Manager Referrals', icon: 'clock', badge: dash.referred_claims.length,
+        title: 'Manager Referral Queue',
+        subtitle: 'Claims awaiting Claims Manager approval authority',
+        render: () => renderStaffClaimsPanel(dash.referred_claims, {
+          isManager: true, defaultSort: 'estimate_desc',
+          caption: 'Referred claims awaiting manager review',
+        }),
+      },
+      {
+        id: 'fraud', group: 'Priority Queues', label: 'Fraud Review', icon: 'alert', badge: dash.fraud_claims.length,
+        title: 'Fraud Review Queue',
+        subtitle: 'Manager-only visibility · Password-protected SIU summaries remain restricted',
+        render: () => renderStaffClaimsPanel(dash.fraud_claims, {
+          isManager: true, defaultSort: 'estimate_desc',
+          notice: { tone: 'alert', text: 'Restricted Manager Queue: Fraud flags are hidden from customers and executives. SIU PDF reports are never opened automatically.' },
+          caption: 'Claims carrying a fraud review flag',
+        }),
+      },
+      {
+        id: 'all-claims', group: 'Directory', label: 'All Claims', icon: 'file', badge: dash.claims.length,
+        title: 'All Claims Directory',
+        subtitle: `Latest claims across India as of ${dash.as_of} · Full unmasked contacts`,
+        render: (opts = {}) => renderStaffClaimsPanel(dash.claims, {
+          isManager: true, showStatusChips: true, initialStatus: opts.status || 'all',
+          caption: 'All claims (unmasked manager view)',
+        }),
+      },
+      {
+        id: 'garages', group: 'Directory', label: 'Network Garages', icon: 'wrench', badge: dash.garages.length,
+        title: 'Cashless Network Garages',
+        subtitle: 'Always join by Garage ID — duplicate trading names are highlighted',
+        render: () => renderGaragesPanel(dash.garages),
+      },
+      {
+        id: 'team', group: 'Directory', label: 'Desk Staff', icon: 'users', badge: dash.staff.length,
+        title: 'Claims Desk Team',
+        subtitle: 'Registered Claims Executives and Claims Managers',
+        render: () => renderStaffDirectoryPanel(dash.staff),
+      },
+    ]);
+    return;
+  }
+
+  // Claims Executive Desk
+  const navApi = renderSidebarNavigation([
+    {
+      id: 'overview', group: 'Operations', label: 'Overview', icon: 'home',
+      title: 'Claims Executive Workbench',
+      subtitle: `${user.full_name} · ${user.city} · Automated last-4 PII masking active`,
+      render: () => renderExecutiveOverview(dash, (id, opts) => navApi.selectSection(id, opts)),
+    },
+    {
+      id: 'queue', group: 'Operations', label: 'Claims Queue', icon: 'file', badge: dash.claims.length,
+      title: 'Claims Queue',
+      subtitle: `Filterable operational claims as of ${dash.as_of} · Contacts masked to last 4`,
+      render: (opts = {}) => renderStaffClaimsPanel(dash.claims, {
+        isManager: false, showStatusChips: true, initialStatus: opts.status || 'all',
+        notice: { tone: 'warn', text: 'Executive Privacy Masking: Policyholder phone numbers and emails are masked to the last 4 digits; fraud flags are restricted to Managers.' },
+        caption: 'Executive Claims Queue',
+      }),
+    },
+    {
+      id: 'garages', group: 'Operations', label: 'Network Garages', icon: 'wrench', badge: dash.garages.length,
+      title: 'Cashless Network Garages',
+      subtitle: 'Search workshops by Garage ID, city, or tier',
+      render: () => renderGaragesPanel(dash.garages),
+    },
+    {
+      id: 'guidelines', group: 'Reference', label: 'SOP & Limits', icon: 'shield',
+      title: 'Executive Access & SOP Limits',
+      subtitle: 'Read-only safeguards and governing rules applied by the Claims Desk',
+      render: () => renderInAppDirectory([
+        { icon: 'shield', k: 'PII Masking Policy', v: 'Last 4 Characters Only', meta: 'Phone numbers and email addresses for policyholders are automatically masked across both tables and Claims Assistant replies.' },
+        { icon: 'alert', k: 'Fraud & SIU Restriction', v: 'Claims Managers Only', meta: 'Fraud flags and password-protected SIU summaries are inaccessible to Claims Executives and automatically declined.' },
+        { icon: 'file', k: 'Wording Selection Rule', v: 'By Commencement Date', meta: 'v3 applies to starts before 1 Oct 2026; v4 from 1 Oct to 14 Dec 2026; v5 from 15 Dec 2026.' },
+        { icon: 'clock', k: 'Approval Authority & Read-Only Mode', v: 'SOP Section 5 · Zero Writes', meta: 'No claim approvals, rejections, or status edits can be performed through the assistant.' },
+      ], false),
+    },
+  ]);
+}
+
+// --- Customer Views ---------------------------------------------------------------------------------------
+
+function renderCustomerOverview(user, dash, goTo) {
+  const frag = document.createDocumentFragment();
+  const k = dash.kpis;
+
+  frag.append(buildKpiStrip([
+    { label: 'Active Policies', value: fmtNum(k.active_policies), sub: 'Private car motor cover' },
+    { label: 'Total IDV Covered', value: fmtCompactINR(k.total_idv), sub: fmtINR(k.total_idv), tone: 'ok' },
+    { label: 'Claims Filed', value: fmtNum(k.total_claims), sub: `${k.open_claims} in progress`, tone: k.open_claims ? 'warn' : '' },
+    { label: 'Total Settled', value: fmtINR(k.total_paid), sub: `Disbursed as of ${dash.as_of}`, tone: 'ok' },
+  ]));
+
+  // Asymmetric 2-Column Overview Grid (Primary Work Left + Account/Payments Rail Right)
+  const grid = el('div', 'dash-grid-main');
+  const mainCol = el('div', 'dash-stack');
+  const railCol = el('div', 'dash-stack');
+
+  // Active Claim Milestone Panel
+  if (dash.claims.length) {
+    const active = dash.claims.find((c) => !['settled', 'rejected'].includes(c.status)) || dash.claims[0];
+    const panel = el('section', 'surface-panel');
+    const head = el('div', 'panel-head');
+    const left = el('div');
+    left.append(
+      el('h3', 'panel-title', `${active.status === 'settled' ? 'Latest Settled Claim' : 'Active Claim'} · ${active.claim_no}`),
+      el('p', 'panel-sub', `${active.vehicle || active.policy_no} · ${fmtCause(active.cause)} in ${active.loss_city} (${active.loss_date})`),
+    );
+    const right = el('div', 'row-actions');
+    right.append(statusPill(active.status));
+    const b1 = el('button', 'btn btn-outline btn-xs', 'Full Dossier');
+    b1.type = 'button';
+    b1.addEventListener('click', () => openClaimDialog(active.claim_no));
+    const b2 = el('button', 'btn btn-brand btn-xs', 'Verify Payout');
+    b2.type = 'button';
+    b2.addEventListener('click', () => chatbot.askQuestion(`How much will LaneSure pay on my claim ${active.claim_no}?`, { autoSend: true }));
+    right.append(b1, b2);
+    head.append(left, right);
+
+    const body = el('div', 'surface-panel-pad');
+    const summaryRow = el('dl', 'split-mini-stats');
+    summaryRow.style.marginTop = '0';
+    summaryRow.style.paddingTop = '0';
+    summaryRow.style.borderTop = '0';
+    summaryRow.style.marginBottom = '14px';
+    for (const [label, val] of [
+      ['Garage Estimate', fmtINR(active.estimate_amount)],
+      ['Payable / Paid', active.paid_as_of ? fmtINR(active.paid_as_of) : fmtINR(active.payable_amount)],
+      ['Workshop', active.garage_name || active.garage_id || '—'],
+    ]) {
+      const box = el('div', 'mini-stat');
+      box.append(el('dt', '', label), el('dd', '', val));
+      summaryRow.append(box);
+    }
+    body.append(summaryRow, buildLifecycleStepper(active.status, {
+      loss_date: active.loss_date,
+      intimation_date: active.intimation_date,
+      survey_date: active.last_survey_date,
+    }));
+    panel.append(head, body);
+    mainCol.append(panel);
+  }
+
+  // Vehicles & Policies Section
+  const polHeader = el('div', 'panel-head');
+  polHeader.style.padding = '0';
+  polHeader.style.borderBottom = '0';
+  polHeader.append(el('h3', 'panel-title', `Covered Vehicles (${dash.policies.length})`));
+  const viewClaimsLink = el('button', 'text-link', `View all ${dash.claims.length} claims →`);
+  viewClaimsLink.type = 'button';
+  viewClaimsLink.addEventListener('click', () => goTo('claims'));
+  polHeader.append(viewClaimsLink);
+  mainCol.append(polHeader, renderCustomerPoliciesGrid(dash.policies));
+
+  // Right Rail 1: Verified Account Summary
+  const accPanel = el('section', 'surface-panel');
+  const accHead = el('div', 'panel-head');
+  accHead.append(el('h3', 'panel-title', 'Policyholder Profile'), el('span', 'status-pill status-active', 'Verified'));
+  const kv = el('dl', 'kv-list');
+  const soonest = dash.policies.filter((p) => typeof p.days_remaining === 'number').sort((a, b) => a.days_remaining - b.days_remaining)[0];
+  for (const [kLabel, vVal] of [
+    ['Account ID', user.id],
+    ['City', user.city || '—'],
+    ['Phone', user.phone || '—'],
+    ['Email', user.email || '—'],
+    ['Language', user.preferred_language || 'English'],
+    ['Next Renewal', soonest ? `${soonest.end_date} (${soonest.days_remaining}d)` : '—'],
+  ]) {
+    const row = el('div', 'kv-row');
+    row.append(el('dt', '', kLabel), el('dd', kLabel === 'Account ID' || kLabel === 'Phone' ? 'mono' : '', vVal));
+    kv.append(row);
+  }
+  accPanel.append(accHead, kv);
+  railCol.append(accPanel);
+
+  // Right Rail 2: Recent Settlement Payouts
+  const payPanel = el('section', 'surface-panel');
+  const payHead = el('div', 'panel-head');
+  payHead.append(el('h3', 'panel-title', 'Recent Settlement Payouts'));
+  const payAll = el('button', 'text-link', 'All receipts →');
+  payAll.type = 'button';
+  payAll.addEventListener('click', () => goTo('payments'));
+  payHead.append(payAll);
+  payPanel.append(payHead);
+
+  const payments = dash.payments || [];
+  if (payments.length) {
+    const ul = el('ul', 'feed-list');
+    for (const p of payments.slice(0, 4)) {
+      const li = el('li', 'feed-item');
+      const main = el('div', 'feed-main');
+      main.append(
+        el('div', 'feed-title', p.claim_no),
+        el('div', 'feed-meta', `${p.paid_on} · Paid to ${p.paid_to}`),
+      );
+      li.append(main, el('span', 'feed-amount', fmtINR(p.amount)));
+      ul.append(li);
+    }
+    payPanel.append(ul);
+  } else {
+    const pad = el('div', 'surface-panel-pad');
+    pad.append(el('p', 'muted-sm', 'No settled claim payouts yet as of 18 Dec 2026.'));
+    payPanel.append(pad);
+  }
+  railCol.append(payPanel);
+
+  // Right Rail 3: Direct Claims Support
+  const supPanel = el('section', 'surface-panel');
+  const supPad = el('div', 'surface-panel-pad');
+  supPad.append(
+    el('h3', 'panel-title', 'Need help with a claim?'),
+    el('p', 'panel-sub', 'Ask the Claims Assistant for clause-cited answers, or call our 24×7 helpline on 1800-266-5263.'),
+  );
+  const supActs = el('div', 'welcome-actions');
+  supActs.style.marginTop = '12px';
+  const openAi = el('button', 'btn btn-brand btn-sm btn-full', 'Open Claims Assistant');
+  openAi.type = 'button';
+  openAi.addEventListener('click', () => chatbot.setOpen(true));
+  supActs.append(openAi);
+  supPad.append(supActs);
+  supPanel.append(supPad);
+  railCol.append(supPanel);
+
+  grid.append(mainCol, railCol);
+  frag.append(grid);
+  return frag;
+}
+
+function renderCustomerPoliciesView(policies) {
+  const frag = document.createDocumentFragment();
+  const note = el('section', 'surface-panel');
+  note.append(el('div', 'notice-strip info', 'Wording Governance: Each policy strictly follows the contract version active on its start date (v3 before 1 Oct 2026 · v4 Oct 1–Dec 14 · v5 from 15 Dec 2026).'));
+  frag.append(note, renderCustomerPoliciesGrid(policies));
+  return frag;
+}
+
+function renderCustomerPoliciesGrid(policies) {
+  if (!policies.length) return el('p', 'muted-sm', 'No active policies found on this account.');
+  const grid = el('div', 'policy-grid');
+  for (const p of policies) {
+    const card = el('article', 'policy-doc');
+    const head = el('div', 'policy-doc-head');
+    const left = el('div');
+    if (p.registration_no) left.append(el('span', 'reg-plate', p.registration_no));
+    left.append(el('h3', 'policy-vehicle', `${p.make} ${p.model}`), el('p', 'policy-no', p.policy_no));
+    const right = el('div', 'cell-stack');
+    right.style.alignItems = 'flex-end';
+    right.append(el('span', 'status-pill status-active', 'Active'), el('span', 'meta-tag neutral mono', `Wording ${p.wording_version}`));
+    if (typeof p.days_remaining === 'number') {
+      const exp = el('span', `expiry-meta${p.days_remaining <= 45 ? ' soon' : ''}`, p.days_remaining >= 0 ? `${p.days_remaining}d left` : 'Expired');
+      right.append(exp);
+    }
+    head.append(left, right);
+    card.append(head);
+
+    const dl = el('dl', 'policy-doc-specs');
+    for (const [k, v] of [
+      ['Insured Value (IDV)', fmtINR(p.idv)],
+      ['Annual Premium', fmtINR(p.premium)],
+      ['No Claim Bonus', `${p.ncb_pct}%`],
+      ['Engine', `${fmtNum(p.engine_cc)} cc`],
+      ['Vol. Deductible', fmtINR(p.voluntary_deductible)],
+      ['Policy Period', `${p.start_date} → ${p.end_date}`],
+    ]) {
+      const cell = el('div');
+      cell.append(el('dt', '', k), el('dd', '', v));
+      dl.append(cell);
+    }
+    card.append(dl);
+
+    const foot = el('div', 'policy-doc-foot');
+    const tags = el('div', 'tag-row');
+    if (p.addons.length) {
+      for (const code of p.addons) tags.append(el('span', 'meta-tag', `${ADDON_NAMES[code] || code} (${code})`));
+    } else {
+      tags.append(el('span', 'meta-tag neutral', 'Standard Cover'));
+    }
+    const link = el('button', 'text-link', 'Check cover rules →');
+    link.type = 'button';
+    link.addEventListener('click', () => {
+      chatbot.askQuestion(`Under my policy ${p.policy_no}, how soon after a loss must an own-damage claim be intimated?`, { autoSend: true });
+    });
+    foot.append(tags, link);
+    card.append(foot);
+    grid.append(card);
+  }
+  return grid;
+}
+
+function renderCustomerClaimsPanel(claims) {
+  const panel = el('section', 'surface-panel');
+  if (!claims.length) {
+    const pad = el('div', 'surface-panel-pad');
+    pad.append(el('p', 'muted-sm', 'No claims recorded on your account as of 18 Dec 2026.'));
+    panel.append(pad);
+    return panel;
+  }
+
+  let bucket = 'all';
+  const toolbar = el('div', 'toolbar');
+  const chips = el('div', 'filter-pills');
+  const btns = [];
+  for (const [key, label] of [['all', 'All Claims'], ['open', 'In Progress'], ['settled', 'Settled'], ['rejected', 'Rejected']]) {
+    const b = el('button', 'filter-pill', label);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(key === 'all'));
+    b.addEventListener('click', () => {
+      bucket = key;
+      btns.forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      draw();
+    });
+    btns.push(b);
+    chips.append(b);
+  }
+  toolbar.append(chips, el('span', 'muted-sm', `${claims.length} total on your account`));
+  panel.append(toolbar);
+
+  const host = el('div');
+  panel.append(host);
+
+  const draw = () => {
+    const openSet = new Set(['intimated', 'surveyed', 'assessed', 'approved', 'referred']);
+    const list = claims.filter((c) => {
+      if (bucket === 'all') return true;
+      if (bucket === 'open') return openSet.has(c.status);
+      return c.status === bucket;
+    });
+    host.replaceChildren();
+    if (!list.length) {
+      const pad = el('div', 'surface-panel-pad');
+      pad.append(el('p', 'muted-sm', 'No claims in this category.'));
+      host.append(pad);
+      return;
+    }
+
+    const wrapper = el('div', 'table-wrapper');
+    wrapper.tabIndex = 0;
+    wrapper.setAttribute('role', 'region');
+    wrapper.setAttribute('aria-label', 'Your claims');
+
+    const table = el('table', 'data-table');
+    table.append(el('caption', '', `Showing ${list.length} of ${claims.length} claim(s)`));
+    const thead = document.createElement('thead');
+    const hr = document.createElement('tr');
+    for (const h of ['Claim No', 'Vehicle & Policy', 'Loss & Workshop', 'Status', 'Estimate', 'Payable / Paid', 'Actions']) hr.append(el('th', '', h));
+    thead.append(hr); table.append(thead);
+
+    const tbody = document.createElement('tbody');
+    for (const c of list) {
+      const tr = document.createElement('tr');
+      const th = el('th', '', c.claim_no); th.scope = 'row'; tr.append(th);
+
+      const tdVeh = el('td'); tdVeh.dataset.label = 'Vehicle';
+      const vs = el('div', 'cell-stack');
+      vs.append(el('span', '', c.vehicle || c.policy_no), el('span', 'cell-sub mono', `${c.policy_no} · ${c.wording_version}`));
+      tdVeh.append(vs); tr.append(tdVeh);
+
+      const tdLoss = el('td'); tdLoss.dataset.label = 'Loss';
+      const ls = el('div', 'cell-stack');
+      ls.append(el('span', 'mono', `${c.loss_date} · ${fmtCause(c.cause)}`), el('span', 'cell-sub', c.garage_name ? `${c.garage_name} (${c.loss_city})` : c.loss_city));
+      tdLoss.append(ls); tr.append(tdLoss);
+
+      const tdSt = el('td'); tdSt.dataset.label = 'Status'; tdSt.append(statusPill(c.status)); tr.append(tdSt);
+      const tdEst = el('td', 'num', fmtINR(c.estimate_amount)); tdEst.dataset.label = 'Estimate'; tr.append(tdEst);
+      const tdPay = el('td', 'num', c.paid_as_of ? fmtINR(c.paid_as_of) : fmtINR(c.payable_amount)); tdPay.dataset.label = 'Payable / Paid'; tr.append(tdPay);
+
+      const tdAct = el('td'); tdAct.dataset.label = 'Actions';
+      const acts = el('div', 'row-actions');
+      const b1 = el('button', 'btn btn-outline btn-xs', 'Dossier');
+      b1.type = 'button';
+      b1.addEventListener('click', () => openClaimDialog(c.claim_no));
+      const b2 = el('button', 'btn btn-ghost btn-xs', 'Ask');
+      b2.type = 'button';
+      b2.addEventListener('click', () => chatbot.askQuestion(`How much will LaneSure pay on my claim ${c.claim_no}?`, { autoSend: true }));
+      acts.append(b1, b2); tdAct.append(acts); tr.append(tdAct);
+      tbody.append(tr);
+    }
+    table.append(tbody); wrapper.append(table); host.append(wrapper);
+  };
+  draw();
+  return panel;
+}
+
+function renderCustomerPaymentsPanel(payments) {
+  const panel = el('section', 'surface-panel');
+  if (!payments.length) {
+    const pad = el('div', 'surface-panel-pad');
+    pad.append(el('p', 'muted-sm', 'No claim settlement disbursements recorded as of 18 Dec 2026.'));
+    panel.append(pad);
+    return panel;
+  }
+  const wrapper = el('div', 'table-wrapper');
+  wrapper.tabIndex = 0;
+  wrapper.setAttribute('role', 'region');
+  wrapper.setAttribute('aria-label', 'Settlement payments');
+  const table = el('table', 'data-table');
+  table.append(el('caption', '', `${payments.length} settled disbursement(s)`));
+  const thead = document.createElement('thead');
+  const hr = document.createElement('tr');
+  for (const h of ['Payment ID', 'Paid On', 'Claim No', 'Vehicle', 'Paid To', 'Reference', 'Amount']) hr.append(el('th', '', h));
+  thead.append(hr); table.append(thead);
+
+  const tbody = document.createElement('tbody');
+  let total = 0;
+  for (const p of payments) {
+    total += Number(p.amount || 0);
+    const tr = document.createElement('tr');
+    const th = el('th', '', p.payment_id); th.scope = 'row'; tr.append(th);
+    const c1 = el('td', 'mono', p.paid_on); c1.dataset.label = 'Paid On';
+    const c2 = el('td', 'mono', p.claim_no); c2.dataset.label = 'Claim No';
+    const c3 = el('td', '', `${p.make || ''} ${p.model || ''}`.trim() || p.policy_no); c3.dataset.label = 'Vehicle';
+    const c4 = el('td', '', p.paid_to || '—'); c4.dataset.label = 'Paid To';
+    const c5 = el('td', 'mono', p.reference || '—'); c5.dataset.label = 'Reference';
+    const c6 = el('td', 'num', fmtINR(p.amount)); c6.dataset.label = 'Amount';
+    tr.append(c1, c2, c3, c4, c5, c6); tbody.append(tr);
+  }
+  const tfoot = document.createElement('tfoot');
+  const fr = document.createElement('tr');
+  const f1 = el('th', '', 'Total Disbursed'); f1.colSpan = 6;
+  fr.append(f1, el('td', 'num', fmtINR(total)));
+  tfoot.append(fr);
+  table.append(tbody, tfoot); wrapper.append(table); panel.append(wrapper);
+  return panel;
+}
+
+function renderCustomerGrievancesPanel(grievances) {
+  const panel = el('section', 'surface-panel');
+  if (!grievances.length) {
+    const pad = el('div', 'surface-panel-pad');
+    pad.append(el('p', 'muted-sm', 'No grievances logged on your account as of 18 Dec 2026.'));
+    panel.append(pad);
+    return panel;
+  }
+  const wrapper = el('div', 'table-wrapper');
+  wrapper.tabIndex = 0;
+  wrapper.setAttribute('role', 'region');
+  wrapper.setAttribute('aria-label', 'Your grievances');
+  const table = el('table', 'data-table');
+  table.append(el('caption', '', `${grievances.length} grievance(s) on record`));
+  const thead = document.createElement('thead');
+  const hr = document.createElement('tr');
+  for (const h of ['Grievance ID', 'Claim No', 'Raised On', 'Channel', 'Status', 'Action']) hr.append(el('th', '', h));
+  thead.append(hr); table.append(thead);
+
+  const tbody = document.createElement('tbody');
+  for (const g of grievances) {
+    const tr = document.createElement('tr');
+    const th = el('th', '', g.grievance_id); th.scope = 'row'; tr.append(th);
+    const c1 = el('td', 'mono', g.claim_no || '—'); c1.dataset.label = 'Claim No';
+    const c2 = el('td', 'mono', g.raised_on || '—'); c2.dataset.label = 'Raised On';
+    const c3 = el('td', '', g.channel || '—'); c3.dataset.label = 'Channel';
+    const c4 = el('td'); c4.dataset.label = 'Status'; c4.append(statusPill(g.status));
+    const c5 = el('td'); c5.dataset.label = 'Action';
+    const btn = el('button', 'btn btn-outline btn-xs', 'Check timeline');
+    btn.type = 'button';
+    btn.addEventListener('click', () => chatbot.askQuestion(`What is the status of grievance ${g.grievance_id}?`, { autoSend: true }));
+    c5.append(btn); tr.append(c1, c2, c3, c4, c5); tbody.append(tr);
+  }
+  table.append(tbody); wrapper.append(table); panel.append(wrapper);
+  return panel;
+}
+
+function renderInAppDirectory(rows, showChatCta) {
+  const panel = el('section', 'surface-panel');
+  const pad = el('div', 'surface-panel-pad');
+  const list = el('div', 'directory-list');
+  list.style.marginTop = '0';
+  for (const r of rows) {
+    const row = el('div', 'directory-row');
+    row.append(svgIcon(r.icon, 'ic'));
+    const body = el('div');
+    body.append(el('span', 'directory-k', r.k), el('p', 'directory-v', r.v), el('p', 'directory-meta', r.meta));
+    row.append(body);
+    list.append(row);
+  }
+  pad.append(list);
+  if (showChatCta) {
+    const bar = el('div');
+    bar.style.marginTop = '18px';
+    const btn = el('button', 'btn btn-brand btn-sm', 'Open Claims Desk Assistant');
+    btn.type = 'button';
+    btn.addEventListener('click', () => chatbot.setOpen(true));
+    bar.append(btn);
+    pad.append(bar);
+  }
+  panel.append(pad);
+  return panel;
+}
+
+// --- Executive & Manager Views ----------------------------------------------------------------------------
+
+function renderExecutiveOverview(dash, goTo) {
+  const frag = document.createDocumentFragment();
+  const k = dash.kpis;
+  frag.append(buildKpiStrip([
+    { label: 'Total Claims', value: fmtNum(k.total_claims), sub: `Portfolio as of ${dash.as_of}` },
+    { label: 'Actionable Assessment', value: fmtNum(k.assessed + k.approved), sub: `${k.assessed} assessed · ${k.approved} approved` },
+    { label: 'Survey / Intake Pending', value: fmtNum(k.in_progress), sub: `${k.referred} referred to Manager`, tone: 'warn' },
+    { label: 'Settled Portfolio', value: fmtNum(k.settled), sub: `${fmtCompactINR(k.total_paid)} disbursed`, tone: 'ok' },
+  ]));
+
+  const analyticsRow = el('div', 'dash-grid-2');
+  analyticsRow.append(
+    buildPipelinePanel(dash.status_counts || {}, k.total_claims, {
+      analytics: dash.analytics,
+      onSelectStatus: (st) => goTo('queue', { status: st }),
+    }),
+    buildAnalyticsMixPanel(dash.analytics, k.total_claims),
+  );
+  frag.append(analyticsRow);
+
+  frag.append(renderStaffClaimsPanel(dash.claims, {
+    isManager: false,
+    showStatusChips: true,
+    notice: { tone: 'warn', text: 'Executive Privacy Scope: Customer phone numbers & emails are masked to the last 4 characters. Fraud flags remain restricted to Managers.' },
+    caption: 'Live Executive Claims Workbench',
+  }));
+  return frag;
+}
+
+function renderManagerOverview(dash, goTo) {
+  const frag = document.createDocumentFragment();
+  const k = dash.kpis;
+
+  frag.append(buildKpiStrip([
+    { label: 'Waiting for Manager', value: fmtNum(k.referred), sub: 'Referred status queue', tone: 'warn' },
+    { label: 'Fraud Review Flagged', value: fmtNum(k.fraud_flagged), sub: 'Manager-only visibility', tone: 'alert' },
+    { label: 'High-Value Pending (₹1L+)', value: fmtNum(k.high_value_pending), sub: 'Active claims ≥ ₹1,00,000' },
+    { label: 'Settled Portfolio', value: fmtCompactINR(k.total_paid), sub: `${fmtNum(k.settled)} of ${fmtNum(k.total_claims)} claims settled`, tone: 'ok' },
+  ]));
+
+  // Row 1: Pipeline + Regional Exposure
+  const topAnalytics = el('div', 'dash-grid-2');
+  topAnalytics.append(
+    buildPipelinePanel(dash.status_counts || {}, k.total_claims, {
+      analytics: dash.analytics,
+      onSelectStatus: (st) => goTo('all-claims', { status: st }),
+    }),
+    buildCityExposurePanel(dash.city_breakdown || [], { onViewReferrals: () => goTo('referrals') }),
+  );
+  frag.append(topAnalytics);
+
+  // Row 2: Two Actionable Priority Attention Feeds (Top Referrals + Fraud Attention)
+  const queuesRow = el('div', 'dash-grid-2');
+
+  // Top Referrals Feed (highest estimate first)
+  const refPanel = el('section', 'surface-panel');
+  const refHead = el('div', 'panel-head');
+  const rLeft = el('div');
+  rLeft.append(el('h3', 'panel-title', 'Highest-Value Referrals'), el('p', 'panel-sub', 'Top pending claims awaiting manager approval'));
+  const rLink = el('button', 'text-link', `View all ${dash.referred_claims.length} →`);
+  rLink.type = 'button';
+  rLink.addEventListener('click', () => goTo('referrals'));
+  refHead.append(rLeft, rLink);
+  refPanel.append(refHead);
+
+  const topRefs = [...dash.referred_claims].sort((a, b) => (b.estimate_amount || 0) - (a.estimate_amount || 0)).slice(0, 6);
+  const refUl = el('ul', 'feed-list');
+  for (const r of topRefs) {
+    const li = el('li', 'feed-item');
+    const m = el('div', 'feed-main');
+    const t = el('div', 'feed-title');
+    t.append(el('span', 'mono', r.claim_no), el('span', 'meta-tag neutral mono', r.wording_version));
+    if (r.fraud_flag) t.append(el('span', 'status-pill status-fraud', 'Fraud'));
+    m.append(t, el('div', 'feed-meta', `${r.customer_name} · ${r.loss_city} · ${fmtCause(r.cause)}`));
+    const right = el('div', 'feed-right');
+    right.append(el('span', 'feed-amount', fmtINR(r.estimate_amount)));
+    const b = el('button', 'btn btn-outline btn-xs', 'Dossier');
+    b.type = 'button';
+    b.addEventListener('click', () => openClaimDialog(r.claim_no));
+    right.append(b);
+    li.append(m, right);
+    refUl.append(li);
+  }
+  refPanel.append(refUl);
+  queuesRow.append(refPanel);
+
+  // Fraud Attention Feed
+  const frPanel = el('section', 'surface-panel');
+  const frHead = el('div', 'panel-head');
+  const fLeft = el('div');
+  fLeft.append(el('h3', 'panel-title', 'Fraud Review Attention'), el('p', 'panel-sub', 'Manager-only flagged cases · SIU reports restricted'));
+  const fLink = el('button', 'text-link', `View all ${dash.fraud_claims.length} →`);
+  fLink.type = 'button';
+  fLink.addEventListener('click', () => goTo('fraud'));
+  frHead.append(fLeft, fLink);
+  frPanel.append(frHead);
+
+  const topFraud = [...dash.fraud_claims].sort((a, b) => (b.estimate_amount || 0) - (a.estimate_amount || 0)).slice(0, 6);
+  const frUl = el('ul', 'feed-list');
+  for (const r of topFraud) {
+    const li = el('li', 'feed-item');
+    const m = el('div', 'feed-main');
+    const t = el('div', 'feed-title');
+    t.append(el('span', 'mono', r.claim_no), statusPill(r.status));
+    m.append(t, el('div', 'feed-meta', `${r.customer_name} · ${r.loss_city} · ${r.loss_date}`));
+    const right = el('div', 'feed-right');
+    right.append(el('span', 'feed-amount', fmtINR(r.estimate_amount)));
+    const b = el('button', 'btn btn-ghost btn-xs', 'Ask');
+    b.type = 'button';
+    b.addEventListener('click', () => chatbot.askQuestion(`Is claim ${r.claim_no} flagged for fraud?`, { autoSend: true }));
+    right.append(b);
+    li.append(m, right);
+    frUl.append(li);
+  }
+  frPanel.append(frUl);
+  queuesRow.append(frPanel);
+
+  frag.append(queuesRow);
+  return frag;
+}
+
+function renderStaffClaimsPanel(allRows, {
+  isManager, showStatusChips = false, initialStatus = 'all', defaultSort = 'date_desc', notice = null, caption = 'Claims',
+}) {
+  const panel = el('section', 'surface-panel');
+  if (notice) {
+    panel.append(el('div', `notice-strip ${notice.tone || ''}`, notice.text));
+  }
+
+  let searchTerm = '';
+  let statusFilter = initialStatus;
+  let wordingFilter = 'all';
+  let sortMode = defaultSort;
+
+  const toolbar = el('div', 'toolbar');
+  const sWrap = el('div', 'search-wrap');
+  const search = el('input', 'search-input');
+  search.type = 'search';
+  search.placeholder = 'Search claim ID, customer, policy, or city…';
+  search.setAttribute('aria-label', 'Filter claims');
+  sWrap.append(svgIcon('search', 'ic-sm'), search);
+
+  const controls = el('div', 'toolbar-controls');
+  const wordingSel = el('select', 'select-sm');
+  wordingSel.setAttribute('aria-label', 'Filter by policy wording');
+  for (const [val, txt] of [['all', 'All Wordings'], ['v3', 'Wording v3'], ['v4', 'Wording v4'], ['v5', 'Wording v5']]) {
+    const o = el('option', '', txt); o.value = val; wordingSel.append(o);
+  }
+  const sortSel = el('select', 'select-sm');
+  sortSel.setAttribute('aria-label', 'Sort claims');
+  for (const [val, txt] of [['date_desc', 'Newest Loss'], ['estimate_desc', 'Highest Estimate'], ['payable_desc', 'Highest Payable']]) {
+    const o = el('option', '', txt); o.value = val;
+    if (val === defaultSort) o.selected = true;
+    sortSel.append(o);
+  }
+  controls.append(wordingSel, sortSel);
+  toolbar.append(sWrap, controls);
+  panel.append(toolbar);
+
+  if (showStatusChips) {
+    const bar2 = el('div', 'toolbar');
+    bar2.style.paddingTop = '10px';
+    bar2.style.paddingBottom = '10px';
+    const chips = el('div', 'filter-pills');
+    const statuses = ['all', 'assessed', 'approved', 'referred', 'surveyed', 'intimated', 'settled', 'rejected'];
+    const btns = [];
+    for (const st of statuses) {
+      const b = el('button', 'filter-pill', st === 'all' ? 'All' : st[0].toUpperCase() + st.slice(1));
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String(st === statusFilter));
+      b.addEventListener('click', () => {
+        statusFilter = st;
+        btns.forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        draw();
+      });
+      btns.push(b);
+      chips.append(b);
+    }
+    bar2.append(chips);
+    panel.append(bar2);
+  }
+
+  const host = el('div');
+  panel.append(host);
+
+  const draw = () => {
+    const q = searchTerm.trim().toLowerCase();
+    const rows = allRows.filter((r) => {
+      if (statusFilter !== 'all' && r.status !== statusFilter) return false;
+      if (wordingFilter !== 'all' && r.wording_version !== wordingFilter) return false;
+      if (!q) return true;
+      return [r.claim_no, r.policy_no, r.customer_id, r.customer_name, r.loss_city, r.cause, r.status]
+        .some((v) => String(v || '').toLowerCase().includes(q));
+    });
+
+    if (sortMode === 'estimate_desc') rows.sort((a, b) => (b.estimate_amount || 0) - (a.estimate_amount || 0));
+    else if (sortMode === 'payable_desc') rows.sort((a, b) => (b.payable_amount || 0) - (a.payable_amount || 0));
+    else rows.sort((a, b) => String(b.loss_date || '').localeCompare(String(a.loss_date || '')));
+
+    host.replaceChildren();
+    if (!rows.length) {
+      const pad = el('div', 'surface-panel-pad');
+      pad.append(el('p', 'muted-sm', 'No claims match the current filter.'));
+      host.append(pad);
+      return;
+    }
+
+    const wrapper = el('div', 'table-wrapper');
+    wrapper.tabIndex = 0;
+    wrapper.setAttribute('role', 'region');
+    wrapper.setAttribute('aria-label', caption);
+
+    const table = el('table', 'data-table');
+    table.append(el('caption', '', `${caption} · Showing ${rows.length} of ${allRows.length}`));
+    const thead = document.createElement('thead');
+    const hr = document.createElement('tr');
+    for (const h of ['Claim No', 'Policyholder & Contact', 'City & Cause', 'Status', 'Estimate', 'Payable', 'Actions']) hr.append(el('th', '', h));
+    thead.append(hr); table.append(thead);
+
+    const tbody = document.createElement('tbody');
+    for (const r of rows) {
+      const tr = document.createElement('tr');
+      const th = el('th'); th.scope = 'row';
+      const ids = el('div', 'cell-stack');
+      ids.append(el('span', 'mono', r.claim_no), el('span', 'cell-sub mono', `${r.policy_no} · ${r.wording_version}`));
+      th.append(ids); tr.append(th);
+
+      const tdCust = el('td'); tdCust.dataset.label = 'Policyholder';
+      const cs = el('div', 'cell-stack');
+      cs.append(el('span', '', `${r.customer_name} (${r.customer_id})`), el('span', 'cell-sub mono', `${r.customer_phone || '—'} · ${r.customer_email || '—'}`));
+      tdCust.append(cs); tr.append(tdCust);
+
+      const tdCity = el('td'); tdCity.dataset.label = 'City & Cause';
+      const ls = el('div', 'cell-stack');
+      ls.append(el('span', '', `${r.loss_city} · ${fmtCause(r.cause)}`), el('span', 'cell-sub mono', `${r.loss_date} · ${r.mode}`));
+      tdCity.append(ls); tr.append(tdCity);
+
+      const tdSt = el('td'); tdSt.dataset.label = 'Status';
+      const stStack = el('div', 'cell-stack');
+      stStack.append(statusPill(r.status));
+      if (isManager && r.fraud_flag) stStack.append(el('span', 'status-pill status-fraud', 'Fraud flag'));
+      tdSt.append(stStack); tr.append(tdSt);
+
+      const tdEst = el('td', 'num', fmtINR(r.estimate_amount)); tdEst.dataset.label = 'Estimate'; tr.append(tdEst);
+      const tdPay = el('td', 'num', fmtINR(r.payable_amount)); tdPay.dataset.label = 'Payable'; tr.append(tdPay);
+
+      const tdAct = el('td'); tdAct.dataset.label = 'Actions';
+      const acts = el('div', 'row-actions');
+      const b1 = el('button', 'btn btn-outline btn-xs', 'Dossier');
+      b1.type = 'button';
+      b1.addEventListener('click', () => openClaimDialog(r.claim_no));
+      const b2 = el('button', 'btn btn-ghost btn-xs', 'Ask');
+      b2.type = 'button';
+      b2.addEventListener('click', () => chatbot.askQuestion(`Work out the payable amount on claim ${r.claim_no} under the policy terms.`, { autoSend: true }));
+      acts.append(b1, b2); tdAct.append(acts); tr.append(tdAct);
+      tbody.append(tr);
+    }
+    table.append(tbody); wrapper.append(table); host.append(wrapper);
+  };
+
+  search.addEventListener('input', () => { searchTerm = search.value; draw(); });
+  wordingSel.addEventListener('change', () => { wordingFilter = wordingSel.value; draw(); });
+  sortSel.addEventListener('change', () => { sortMode = sortSel.value; draw(); });
+  draw();
+  return panel;
+}
+
+function renderGaragesPanel(garages) {
+  const panel = el('section', 'surface-panel');
+  let tierFilter = 'all';
+  let dupOnly = false;
+
+  const toolbar = el('div', 'toolbar');
+  const sWrap = el('div', 'search-wrap');
+  const search = el('input', 'search-input');
+  search.type = 'search';
+  search.placeholder = 'Search by Garage ID (G-114), workshop name, or city…';
+  search.setAttribute('aria-label', 'Search garages');
+  sWrap.append(svgIcon('search', 'ic-sm'), search);
+
+  const pills = el('div', 'filter-pills');
+  const tierBtns = [];
+  for (const [val, lbl] of [['all', 'All Tiers'], ['1', 'Tier 1'], ['2', 'Tier 2'], ['3', 'Tier 3']]) {
+    const b = el('button', 'filter-pill', lbl);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(val === 'all'));
+    b.addEventListener('click', () => {
+      tierFilter = val;
+      tierBtns.forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      draw();
+    });
+    tierBtns.push(b);
+    pills.append(b);
+  }
+  const dupBtn = el('button', 'filter-pill', 'Duplicate Names Only');
+  dupBtn.type = 'button';
+  dupBtn.setAttribute('aria-pressed', 'false');
+  dupBtn.addEventListener('click', () => {
+    dupOnly = !dupOnly;
+    dupBtn.setAttribute('aria-pressed', String(dupOnly));
+    draw();
+  });
+  pills.append(dupBtn);
+  toolbar.append(sWrap, pills);
+  panel.append(toolbar);
+
+  const host = el('div');
+  panel.append(host);
+
+  const draw = () => {
+    const q = search.value.trim().toLowerCase();
+    const list = garages.filter((g) => {
+      if (tierFilter !== 'all' && String(g.city_tier) !== tierFilter) return false;
+      if (dupOnly && !g.duplicate_name) return false;
+      if (!q) return true;
+      return [g.garage_id, g.name, g.city].some((v) => String(v || '').toLowerCase().includes(q));
+    });
+    host.replaceChildren();
+    if (!list.length) {
+      const pad = el('div', 'surface-panel-pad');
+      pad.append(el('p', 'muted-sm', 'No garages match the current filter.'));
+      host.append(pad);
+      return;
+    }
+
+    const wrapper = el('div', 'table-wrapper');
+    wrapper.tabIndex = 0;
+    wrapper.setAttribute('role', 'region');
+    wrapper.setAttribute('aria-label', 'Network garages');
+    const table = el('table', 'data-table');
+    table.append(el('caption', '', `Showing ${list.length} of ${garages.length} network garages · Always join by Garage ID`));
+    const thead = document.createElement('thead');
+    const hr = document.createElement('tr');
+    for (const h of ['Garage ID', 'Workshop Name', 'City', 'Tier', 'Rating', 'Identity Check']) hr.append(el('th', '', h));
+    thead.append(hr); table.append(thead);
+
+    const tbody = document.createElement('tbody');
+    for (const g of list) {
+      const tr = document.createElement('tr');
+      const th = el('th', '', g.garage_id); th.scope = 'row'; tr.append(th);
+      const c1 = el('td', '', g.name); c1.dataset.label = 'Workshop';
+      const c2 = el('td', '', g.city); c2.dataset.label = 'City';
+      const c3 = el('td', '', `Tier ${g.city_tier}`); c3.dataset.label = 'Tier';
+      const c4 = el('td', 'num', g.rating != null ? `${Number(g.rating).toFixed(1)} / 5` : '—'); c4.dataset.label = 'Rating';
+      const c5 = el('td'); c5.dataset.label = 'Identity Check';
+      c5.append(g.duplicate_name ? el('span', 'status-pill status-referred', 'Duplicate name · Use ID') : el('span', 'status-pill status-active', 'Unique'));
+      tr.append(c1, c2, c3, c4, c5); tbody.append(tr);
+    }
+    table.append(tbody); wrapper.append(table); host.append(wrapper);
+  };
+  search.addEventListener('input', draw);
+  draw();
+  return panel;
+}
+
+function renderStaffDirectoryPanel(staff) {
+  const panel = el('section', 'surface-panel');
+  let roleFilter = 'all';
+
+  const toolbar = el('div', 'toolbar');
+  const sWrap = el('div', 'search-wrap');
+  const search = el('input', 'search-input');
+  search.type = 'search';
+  search.placeholder = 'Search by staff ID, name, or city…';
+  search.setAttribute('aria-label', 'Search desk staff');
+  sWrap.append(svgIcon('search', 'ic-sm'), search);
+
+  const pills = el('div', 'filter-pills');
+  const btns = [];
+  for (const [val, lbl] of [['all', `All (${staff.length})`], ['claims_manager', 'Managers'], ['claims_executive', 'Executives']]) {
+    const b = el('button', 'filter-pill', lbl);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(val === 'all'));
+    b.addEventListener('click', () => {
+      roleFilter = val;
+      btns.forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      draw();
+    });
+    btns.push(b);
+    pills.append(b);
+  }
+  toolbar.append(sWrap, pills);
+  panel.append(toolbar);
+
+  const host = el('div');
+  panel.append(host);
+
+  const draw = () => {
+    const q = search.value.trim().toLowerCase();
+    const list = staff.filter((s) => {
+      if (roleFilter !== 'all' && s.role !== roleFilter) return false;
+      if (!q) return true;
+      return [s.staff_id, s.full_name, s.city, s.email].some((v) => String(v || '').toLowerCase().includes(q));
+    });
+    host.replaceChildren();
+    const wrapper = el('div', 'table-wrapper');
+    wrapper.tabIndex = 0;
+    wrapper.setAttribute('role', 'region');
+    wrapper.setAttribute('aria-label', 'Claims desk staff directory');
+    const table = el('table', 'data-table');
+    table.append(el('caption', '', `${list.length} staff member(s)`));
+    const thead = document.createElement('thead');
+    const hr = document.createElement('tr');
+    for (const h of ['Staff ID', 'Full Name', 'Role', 'Desk City', 'Email']) hr.append(el('th', '', h));
+    thead.append(hr); table.append(thead);
+
+    const tbody = document.createElement('tbody');
+    for (const s of list) {
+      const tr = document.createElement('tr');
+      const th = el('th', '', s.staff_id); th.scope = 'row'; tr.append(th);
+      const c1 = el('td', '', s.full_name); c1.dataset.label = 'Name';
+      const c2 = el('td'); c2.dataset.label = 'Role';
+      c2.append(el('span', `status-pill ${s.role === 'claims_manager' ? 'status-active' : 'status-open'}`, ROLE_LABELS[s.role] || s.role));
+      const c3 = el('td', '', s.city); c3.dataset.label = 'City';
+      const c4 = el('td', 'mono', s.email); c4.dataset.label = 'Email';
+      tr.append(c1, c2, c3, c4); tbody.append(tr);
+    }
+    table.append(tbody); wrapper.append(table); host.append(wrapper);
+  };
+  search.addEventListener('input', draw);
+  draw();
+  return panel;
+}
+
+// --- Audited Native Claim Dossier <dialog> ----------------------------------------------------------------
+
+async function openClaimDialog(claimNo) {
+  dialogClaimNo = claimNo;
+  claimDialogTitle.textContent = `Claim ${claimNo}`;
+  claimDialogBody.replaceChildren(el('p', 'muted-sm', 'Loading role-scoped claim dossier…'));
+  claimDialog.showModal();
+
+  try {
+    const d = await apiJson(`/api/portal/claims/${encodeURIComponent(claimNo)}`);
+    claimDialogBody.replaceChildren();
+    const { claim, policy, items, surveys, payments, contact, garage } = d;
+
+    const badgeRow = el('div', 'dossier-badges');
+    badgeRow.append(statusPill(claim.status));
+    if (claim.mode) badgeRow.append(el('span', 'meta-tag neutral', claim.mode));
+    if (policy?.wording_version) badgeRow.append(el('span', 'meta-tag mono', `Wording ${policy.wording_version}`));
+    if ('fraud_flag' in claim && claim.fraud_flag) badgeRow.append(el('span', 'status-pill status-fraud', 'Fraud Review Flagged'));
+    claimDialogBody.append(badgeRow);
+
+    claimDialogBody.append(buildLifecycleStepper(claim.status, {
+      loss_date: claim.loss_date,
+      intimation_date: claim.intimation_date,
+      survey_date: surveys.at(-1)?.survey_date,
+      paid_on: payments.at(-1)?.paid_on,
+    }));
+
+    const grid = el('dl', 'detail-grid');
+    const pairs = [
+      ['Loss Date', claim.loss_date],
+      ['Intimated', claim.intimation_date],
+      ['Cause · City', `${fmtCause(claim.cause)} · ${claim.loss_city}`],
+      ['Estimate', fmtINR(claim.estimate_amount)],
+      ['Stored Payable', fmtINR(claim.payable_amount)],
+      ['Policy Period', policy ? `${policy.start_date} → ${policy.end_date}` : '—'],
+      ['Vehicle', policy ? `${policy.make} ${policy.model} (${fmtNum(policy.engine_cc)} cc)` : '—'],
+      ['IDV · Add-ons', policy ? `${fmtINR(policy.idv)} · ${policy.addons || 'None'}` : '—'],
+      ['Workshop', garage ? `${garage.name} (${garage.garage_id}, ${garage.city})` : (claim.garage_id || '—')],
+      ['Contact on File', contact ? `${contact.phone} · ${contact.email}` : '—'],
+    ];
+    for (const [k, v] of pairs) {
+      const box = el('div');
+      box.append(el('dt', '', k), el('dd', '', String(v ?? '—')));
+      grid.append(box);
+    }
+    claimDialogBody.append(grid);
+
+    const itemsSec = el('section');
+    itemsSec.append(el('h2', 'detail-h', `Assessed Parts & Labour (${items.length})`));
+    if (items.length) {
+      const tw = el('div', 'table-wrapper');
+      tw.style.border = '1px solid var(--border)';
+      tw.style.borderRadius = 'var(--r-md)';
+      const tbl = el('table', 'data-table');
+      const thead = document.createElement('thead');
+      const hr = document.createElement('tr');
+      for (const h of ['Part', 'Material', 'Action', 'Part Cost', 'Labour']) hr.append(el('th', '', h));
+      thead.append(hr); tbl.append(thead);
+      const tbody = document.createElement('tbody');
+      let sumPart = 0;
+      let sumLab = 0;
+      for (const it of items) {
+        sumPart += Number(it.part_cost || 0);
+        sumLab += Number(it.labour_cost || 0);
+        const tr = document.createElement('tr');
+        const th = el('th', '', it.part_name); th.scope = 'row'; tr.append(th);
+        const c1 = el('td', '', it.material || '—'); c1.dataset.label = 'Material';
+        const c2 = el('td', '', it.action || '—'); c2.dataset.label = 'Action';
+        const c3 = el('td', 'num', fmtINR(it.part_cost)); c3.dataset.label = 'Part Cost';
+        const c4 = el('td', 'num', fmtINR(it.labour_cost)); c4.dataset.label = 'Labour';
+        tr.append(c1, c2, c3, c4); tbody.append(tr);
+      }
+      const tfoot = document.createElement('tfoot');
+      const fr = document.createElement('tr');
+      const fTitle = el('th', '', `Gross Assessed (${fmtINR(sumPart + sumLab)})`);
+      fTitle.colSpan = 3;
+      fr.append(fTitle, el('td', 'num', fmtINR(sumPart)), el('td', 'num', fmtINR(sumLab)));
+      tfoot.append(fr);
+      tbl.append(tbody, tfoot); tw.append(tbl); itemsSec.append(tw);
+    } else {
+      itemsSec.append(el('p', 'muted-sm', 'No line items assessed yet.'));
+    }
+    claimDialogBody.append(itemsSec);
+
+    const ev = el('dl', 'detail-grid');
+    const sb = el('div');
+    sb.append(el('dt', '', `Surveys (as of ${d.as_of})`), el('dd', '', surveys.length ? surveys.map((s) => `${s.survey_type} on ${s.survey_date}`).join('; ') : 'None recorded'));
+    const pb = el('div');
+    pb.append(el('dt', '', `Payments (as of ${d.as_of})`), el('dd', '', payments.length ? payments.map((p) => `${fmtINR(p.amount)} on ${p.paid_on} (${p.paid_to})`).join('; ') : 'None paid'));
+    ev.append(sb, pb);
+    claimDialogBody.append(ev);
+  } catch (err) {
+    claimDialogBody.replaceChildren(el('div', 'alert-banner', err.message));
+  }
+}
+
+dialogAskBtn.addEventListener('click', () => {
+  const cno = dialogClaimNo;
+  claimDialog.close();
+  if (cno) chatbot.askQuestion(`Work out the payable amount on claim ${cno} under the policy terms.`, { autoSend: true });
+});
+
+// --- Event Wiring & Boot ----------------------------------------------------------------------------------
+
+document.querySelectorAll('[data-action="open-login"]').forEach((btn) => {
+  btn.addEventListener('click', () => showView('login', { roleHint: btn.dataset.roleHint || null }));
+});
+document.querySelectorAll('[data-action="go-landing"]').forEach((btn) => {
+  btn.addEventListener('click', () => showView('landing'));
+});
+document.querySelectorAll('[data-specimen]').forEach((btn) => {
+  btn.addEventListener('click', () => renderSpecimen(btn.dataset.specimen));
+});
+document.querySelectorAll('[data-demo-role]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const acc = demoAccountsByRole[btn.dataset.demoRole];
+    if (acc) performLogin(acc.id, { fromHero: true });
+    else showView('login', { roleHint: btn.dataset.demoRole === 'customer' ? 'customer' : 'staff' });
+  });
+});
+
+heroForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const val = heroInput.value.trim();
+  if (!val) {
+    showView('login');
+    return;
+  }
+  performLogin(val, { fromHero: true });
+});
+
+segCustomer.addEventListener('click', () => setLoginSegment('customer'));
+segStaff.addEventListener('click', () => setLoginSegment('staff'));
+
+document.getElementById('logout-btn').addEventListener('click', () => handleLogout({ goToLogin: false }));
+document.getElementById('mobile-menu-btn').addEventListener('click', () => sidebar.classList.add('is-open'));
+document.getElementById('sidebar-close-btn').addEventListener('click', () => sidebar.classList.remove('is-open'));
+
+loginForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (!loginForm.checkValidity()) {
+    loginInput.reportValidity();
+    return;
+  }
+  performLogin(loginInput.value);
+});
+
+async function boot() {
+  initTheme();
+  initFormValidation(loginForm, announcer);
+  initDialogFallback(claimDialog);
+  renderSpecimen('payout');
+  loadOverview();
+  loadDemoAccounts();
+
+  try {
+    const { user } = await apiJson('/api/portal/me');
+    activeUser = user;
+    await openAuthenticatedPortal();
+  } catch {
+    showView(window.location.hash === '#login' ? 'login' : 'landing');
+  }
+}
+
+boot();

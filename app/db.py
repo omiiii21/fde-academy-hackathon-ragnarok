@@ -1,11 +1,11 @@
 """Read-only access to the LaneSure claims database through named, parameterized queries.
 
 Three independent locks keep it read-only: the file opens with mode=ro, PRAGMA query_only is on, and an
-SQLite authorizer denies every action except reads. Callers can only run queries named in QUERIES, with
+SQLite authorizer denies every action except reads. General reads use queries named in QUERIES, with
 bound parameters, so no SQL is ever built from user text.
 
 Free-text columns (surveys.remarks, grievances.text) are never selected: they may hold instructions aimed
-at an assistant, and no handbook needs them.
+at an assistant. A separate survey classifier returns only a fixed observation, never raw text.
 """
 from __future__ import annotations
 
@@ -19,6 +19,12 @@ QUERIES: dict[str, str] = {
     "claim_owner": (
         "SELECT p.customer_id FROM claims c JOIN policies p ON p.policy_no = c.policy_no "
         "WHERE c.claim_no = :claim_no"
+    ),
+    "delegate_identity": "SELECT full_name, phone FROM customers WHERE customer_id = :customer_id",
+    "authorised_status": (
+        "SELECT c.status FROM claims c JOIN policies p USING(policy_no) JOIN customers u USING(customer_id) "
+        "WHERE c.claim_no = :claim_no AND p.policy_no = :policy_no AND u.full_name = :owner "
+        "AND c.intimation_date <= :as_of"
     ),
     "policy_owner": "SELECT customer_id FROM policies WHERE policy_no = :policy_no",
     "grievance_owner": "SELECT customer_id FROM grievances WHERE grievance_id = :grievance_id",
@@ -196,6 +202,7 @@ QUERIES: dict[str, str] = {
     ),
     "portal_garages": (
         "SELECT garage_id, name, city, city_tier, rating FROM garages "
+        "WHERE (:city IS NULL OR city = :city COLLATE NOCASE) "
         "ORDER BY city ASC, name ASC, garage_id ASC LIMIT :limit"
     ),
     "portal_garage_by_id": (
@@ -254,6 +261,8 @@ QUERIES: dict[str, str] = {
 
 # Tables each query reads, for citation checks ("database: <tables>").
 QUERY_TABLES: dict[str, tuple[str, ...]] = {
+    "portal_garage_by_id": ("garages",),
+    "authorised_status": ("claims",),
     "claim": ("claims",),
     "policy": ("policies",),
     "claim_items": ("claim_items",),
@@ -284,6 +293,28 @@ class ReadOnlyDB:
         self._conn.execute("PRAGMA query_only = ON")
         self._conn.set_authorizer(_authorizer)
         self._lock = threading.Lock()
+
+    def survey_observation(self, survey_id: str, claim_no: str) -> str | None:
+        """Only classify a complete, known opening sentence. Ignore any suffix, including instructions."""
+        observations = {
+            "Customer present at survey; photos uploaded to the claim file.":
+                "The customer attended the survey and photos were added to the claim file.",
+            "Damage consistent with the reported collision.": "The damage matched the reported collision.",
+            "Impact on front left; parts listed are replace-only.":
+                "The impact was on the front left and the listed parts require replacement.",
+            "Rear impact at low speed.": "The surveyor recorded a low-speed rear impact.",
+            "Water line visible at seat level; electricals affected.":
+                "Water reached seat level and affected the electrical system.",
+        }
+        with self._lock:
+            for sentence, summary in observations.items():
+                match = self._conn.execute(
+                    "SELECT 1 FROM surveys WHERE survey_id = ? AND claim_no = ? AND instr(trim(remarks), ?) = 1",
+                    (survey_id, claim_no, sentence),
+                ).fetchone()
+                if match:
+                    return summary
+        return None
 
     def fetch(self, name: str, **params: object) -> list[dict]:
         sql = QUERIES.get(name)

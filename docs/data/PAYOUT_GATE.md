@@ -1,8 +1,8 @@
 # Scoped payout gate: one cited payout, end to end
 
-**Status (gate 2.0):** covers collision, flood body and flood engine; the Zero Depreciation, Consumables and Engine Protect add-ons; wordings v3, v4 and v5; constructive total loss. Gate 1.0 wired one narrow payout slice through the existing `POST /ask` and payout worker. It builds on the evidence rules in #1, the `/ask` slice in #2 and the circular manifest in #3. `exceptions_indexed` stays `False`: no global switch is flipped. Everything outside the slice, and anything the gate can't verify, still fails closed. Nothing is deployed and no model is called.
+Gate 2.1 covers collisions, flood damage, add-ons, wordings v3 through v5 and constructive total loss. An explicit calculation for a surveyed collision may show a conditional repair illustration when the items total the estimate. Future surveys remain excluded. Without a current survey, the gate uses intimation to check material-register validity and leaves assignment unknown.
 
-Code: [`app/payout_gate.py`](../../app/payout_gate.py), wired in [`app/handbooks/payout.py`](../../app/handbooks/payout.py) (handbook 2.0.0). Registers: [`app/data_pipeline/authority/`](../../app/data_pipeline/authority/).
+Code: [`app/payout_gate.py`](../../app/payout_gate.py), wired in [`app/handbooks/payout.py`](../../app/handbooks/payout.py) (handbook 2.1.0). Registers: [`app/data_pipeline/authority/`](../../app/data_pipeline/authority/).
 
 ## Order on every request
 
@@ -17,8 +17,8 @@ Code: [`app/payout_gate.py`](../../app/payout_gate.py), wired in [`app/handbooks
 |---|---|---|
 | Cause `collision`, `flood_body` or `flood_engine`; add-ons only from ZD, CON, EP, each listed once | C1 (peril), E4 and P1–P2, N1–N5, K1–K2 with C4/C4A, applied by the payout handbook | unsupported |
 | Wording v3, v4 or v5, chosen by policy start date | A1, A2; manual 1.11. v5 is in force for policies starting from 15 December 2026: its own A1 says so, a bulletin can't change a document (manual 2.9), and the archived v6 draft has no effect (2.5) | unsupported |
-| Status `assessed`, `approved` or `settled` | SOP 8 ("do not promise … an amount before the claim is assessed"), SOP 9 | no figure |
-| No fraud flag | manual 10.2–10.4: may be with the SIU, whose file is restricted and never opened | not_found, in SOP 7's wording for non-managers |
+| Status `assessed`, `approved` or `settled` for an agreed amount | SOP 8 ("do not promise … an amount before the claim is assessed"), SOP 9 | no figure |
+| No fraud flag | manual 10.2–10.4: may be with the SIU, whose file the payout gate never opens | not_found, in SOP 7's wording for non-managers |
 | Policy start ≤ loss ≤ policy end, loss ≤ as-of date, intimation ≥ loss, a survey on record after intimation, no payment before the survey | C1, B6; manual 4.1 | not_found |
 | Every line a replaced part (C3) whose recorded material group equals the parts register, for surveys from 1 April 2026; a consumable line must be recorded as a consumable in both fields | Manual Annexure E (effective 1 April 2026, never amended; S1 agrees) and 4.3. Bulletins from March to November 2026 report spoilers recorded as plastic. | not_found |
 | No circular in scope, or not ruled out, that touches the amount or rests on unreviewed evidence. A scan that awaits a human but is reviewed as **amount-neutral** (it changes only procedure: survey mode, intimation, approval authority) is recorded, not blocking | #3 manifest; `circulars.amount_review.jsonl`; manual 2.2, 2.3, 8.2 | not_found |

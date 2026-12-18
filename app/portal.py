@@ -34,6 +34,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, Strict
 
 from auth import Caller, ScopedReader, mask_contact
 from contract import MAX_QUESTION_CHARS, AskRequest, User
+from portal_answers import portal_lookup
 from portal_store import (
     ALLOWED_ADDONS,
     ALLOWED_CAUSES,
@@ -465,6 +466,11 @@ def _build_customer_dashboard(profile: dict[str, Any], service, store: PortalSto
     )
 
     prompts: list[dict[str, str]] = []
+    if portal_intakes:
+        status_candidate = portal_intakes[0]["claim_no"]
+    if portal_vehicles:
+        policy_no = portal_vehicles[0]["policy_no"]
+        prompts.append({"label": f"Details of {policy_no}", "question": f"What is the IDV of policy {policy_no}?"})
     if status_candidate:
         prompts.append({"label": f"Status of {status_candidate}", "question": f"What is the status of my claim {status_candidate}?"})
     if payout_candidate:
@@ -494,7 +500,7 @@ def _build_customer_dashboard(profile: dict[str, Any], service, store: PortalSto
         "question": "Please approve my claim right now.",
     })
 
-    garages = _annotate_garages(service.db.fetch("portal_garages", limit=200))
+    garages = _annotate_garages(service.db.fetch("portal_garages", city=None, limit=200))
 
     return {
         "as_of": as_of,
@@ -545,7 +551,7 @@ def _build_staff_dashboard(profile: dict[str, Any], service, store: PortalStore)
     raw_claims = service.db.fetch("portal_staff_claims", as_of=as_of, limit=1500)
     seeded_claims = [_project_staff_claim(r, is_manager=is_manager, source="seeded") for r in raw_claims]
     claims = portal_intakes + seeded_claims
-    garages = _annotate_garages(service.db.fetch("portal_garages", limit=200))
+    garages = _annotate_garages(service.db.fetch("portal_garages", city=None, limit=200))
     garage_cities = len({g["city"] for g in garages if g.get("city")})
 
     payout_rows = service.db.fetch("portal_payout_sample_claim", as_of=as_of, limit=1)
@@ -785,6 +791,16 @@ def build_portal_router(get_service: Callable[[], Any], store: PortalStore) -> A
         response.delete_cookie(key=SESSION_COOKIE, path="/")
         return {"ok": True}
 
+    @router.get("/session")
+    def session(request: Request) -> dict[str, Any]:
+        """Optional sign-in probe for the public landing page. /me still requires authentication."""
+        try:
+            return me(request)
+        except HTTPException as exc:
+            if exc.status_code != 401:
+                raise
+            return {"user": None}
+
     @router.get("/me")
     def me(request: Request) -> dict[str, Any]:
         svc = get_service()
@@ -800,10 +816,10 @@ def build_portal_router(get_service: Callable[[], Any], store: PortalStore) -> A
         return _build_staff_dashboard(profile, svc, store)
 
     @router.get("/garages")
-    def garages(request: Request) -> dict[str, Any]:
+    def garages(request: Request, city: str = "") -> dict[str, Any]:
         svc = get_service()
         _load_session_user(request, svc, store)
-        rows = _annotate_garages(svc.db.fetch("portal_garages", limit=200))
+        rows = _annotate_garages(svc.db.fetch("portal_garages", city=city.strip() or None, limit=200))
         return {"garages": rows}
 
     @router.post("/vehicles", status_code=201)
@@ -1046,9 +1062,9 @@ def build_portal_router(get_service: Callable[[], Any], store: PortalStore) -> A
         ask_req = AskRequest(
             question=req.question,
             user=User(id=ask_uid, role=profile["role"]),
-            conversation_id=req.conversation_id,
+            conversation_id=f"portal:{profile['id']}:{req.conversation_id}" if req.conversation_id else None,
         )
-        resp, trace = svc.ask_traced(ask_req)
+        resp, trace = portal_lookup(svc, store, profile, req) or svc.ask_traced(ask_req)
         svc.telemetry.record_ask(resp, trace, channel="portal", http_ok=True)
         return JSONResponse({
             **resp.model_dump(),

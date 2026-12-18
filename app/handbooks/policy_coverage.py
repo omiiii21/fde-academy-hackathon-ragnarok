@@ -14,7 +14,7 @@ from money import ScheduleParseError, format_inr, format_pct, parse_c4a_cap, par
 from routeplan import RoutePlan
 
 SPEC = HandbookSpec(
-    id="policy_coverage", version="1.1.0", intents=("policy_coverage",),
+    id="policy_coverage", version="1.2.0", intents=("policy_coverage",),
     allowed_roles=("customer", "claims_executive", "claims_manager"), budget_s=5.0,
     summary="Cover questions answered from the exact clause of the wording selected by policy start date.",
 )
@@ -65,6 +65,8 @@ class PolicyCoverageHandbook:
             return not_found(err)
         except ScheduleParseError:
             return not_found("unreadable", "I found the clause but couldn't read the figure in it reliably, so I won't guess.")
+        if plan.scope.hospitalisation:
+            return not_found("missing", "I couldn't find a hospitalisation notice period in LaneSure's motor wording.")
         if plan.topic not in TOPICS:
             return clarify(CLARIFY_GENERAL, "coverage_topic_unclear")
         resolved = resolve_policy_start(ctx, plan)
@@ -86,6 +88,10 @@ class PolicyCoverageHandbook:
             return not_found("unreadable", "I found the clause but couldn't read the figure in it reliably, so I won't guess.")
         if plan.topic == "engine_water_damage":
             return self._engine(ctx, chunk, policy, start, citations, tables)
+        if plan.topic == "ncb_after_claim" and plan.scope.ncb_slab_question and \
+                "not reduced by one slab" in " ".join(chunk.text.lower().split()):
+            value = "no"
+            lead = "No."
         shown = f"{value:,}" if isinstance(value, int) else value
         answer = (lead.format(value=shown) + " " if lead else "") + \
             f"Under {wording_label(chunk)}, {chunk.locator}: \"{quote(chunk)}\""
@@ -143,7 +149,9 @@ class PolicyCoverageHandbook:
                  "every wording version in force (" + ", ".join(sorted(c.version for c in rate_chunks)) + ")")
         answer = (f"No. Nil Depreciation does not remove depreciation on {material}s: \"{quote(n2)}\" They are "
                   f"depreciated at {rate} under Schedule A of {where}.")
-        return WorkerResult("answered", answer, "no", cites, ["policies"] if plan.scope.policy_nos or ctx.caller.is_customer
+        if plan.scope.rate_requested:
+            answer = f"{rate}. " + answer.removeprefix("No. ")
+        return WorkerResult("answered", answer, rate if plan.scope.rate_requested else "no", cites, ["policies"] if plan.scope.policy_nos or ctx.caller.is_customer
                             else [], requires_document=True, reason="nil_dep_excluded", facts={"rate": rate})
 
     def _schedule_a_candidates(self, ctx: WorkerContext, plan: RoutePlan):

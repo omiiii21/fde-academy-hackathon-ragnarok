@@ -74,7 +74,10 @@ def exclusion_reason(chunk: EvidenceChunk, role: str) -> str | None:
         return "unreadable"
     if chunk.evidence_status != "trusted" or flags & EXCLUDING_FLAGS:
         return "quarantined"
-    if chunk.extraction_method in OCR_EXTRACTION:
+    if chunk.extraction_method == "reviewed_media":
+        if not chunk.checksum or chunk.family != "claim_file":
+            return "unreadable"
+    elif chunk.extraction_method in OCR_EXTRACTION:
         # Missing confidence is treated as unknown quality, never as good enough.
         if chunk.confidence is None or chunk.confidence < MIN_OCR_CONFIDENCE:
             return "unreadable"
@@ -103,6 +106,7 @@ class EvidenceStore(Protocol):
 class InMemoryEvidenceStore:
     chunks: list[EvidenceChunk]
     exceptions_indexed: bool = False  # True only when circulars and bulletins are fully indexed with dates
+    documents_dir: Path | None = None  # original files for scoped, on-demand reads
 
     def find(self, *, family: str, locator: str) -> list[EvidenceChunk]:
         return [c for c in self.chunks if c.family == family and c.locator == locator]
@@ -532,7 +536,7 @@ def load_interim_store(documents_dir: str | Path) -> InMemoryEvidenceStore:
             ))
     chunks.extend(_desk_chunks(Path(documents_dir)))
     chunks.extend(_addendum_chunks(Path(documents_dir)))
-    return InMemoryEvidenceStore(chunks, exceptions_indexed=False)
+    return InMemoryEvidenceStore(chunks, exceptions_indexed=False, documents_dir=Path(documents_dir))
 
 
 ADDENDA_REGISTER = Path(__file__).with_name("data_pipeline") / "authority" / "rate_card_addenda.json"

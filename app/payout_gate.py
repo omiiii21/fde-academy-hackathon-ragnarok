@@ -1,14 +1,15 @@
 """Scoped evidence gate for own-damage payouts. It replaces the global ``exceptions_indexed`` switch for the
 claims it can check; every other payout still fails closed.
 
-Gate 2.0 covers an own-damage claim whose
+Gate 2.1 covers an own-damage claim whose
   * cause is one the payout handbook maps to a peril named in clause C1 (collision; flood_body and flood_engine
     as flood or inundation). Whether E4 excludes engine water damage is decided by the handbook before the gate;
   * policy record lists only known add-on codes (ZD, CON, EP: add-on wording N1-N5, K1-K2, P1-P2);
   * governing wording, chosen by commencement date (A1, A2), is v3, v4 or v5. v5 is the issued wording for
     policies from 15 December 2026: manual 1.30 names it, 2.5 rules out only drafts and archived copies, and
     2.9 says a bulletin that differs (2026-12-14, "being finalised") does not change the document;
-  * status is assessed, approved or settled: no amount before parts and labour are agreed (SOP 8 and 9);
+  * an agreed amount requires assessed, approved or settled status (SOP 8 and 9). A surveyed claim can
+    support an explicitly conditional repair illustration only, without approval or payment;
   * the claim carries no fraud flag: a flagged claim may be with the SIU, whose findings are restricted and are
     never opened here (manual 10.2-10.4), so the figure can't be verified;
   * loss falls inside the policy period and on or before the as-of date, with intimation and survey after it;
@@ -96,6 +97,7 @@ class ClaimFacts:
     payment_dates: tuple[date, ...]
     items: tuple[Mapping, ...]
     as_of: date
+    conditional_calculation: bool = False
     fraud_flag: bool | None = None     # gate input only; None = not recorded, which fails closed
 
 
@@ -277,7 +279,8 @@ class PayoutAuthority:
             return GateResult("outside_slice", "addons")
         if f.wording_version not in SLICE_VERSIONS:
             return GateResult("outside_slice", "wording_version")
-        if (f.status or "").lower() not in ASSESSED_STATUSES:
+        if (f.status or "").lower() not in ASSESSED_STATUSES and not (
+                f.status == "surveyed" and f.conditional_calculation and not f.payment_dates):
             return GateResult("not_assessed", "status")
         if f.fraud_flag is None:
             return GateResult("unverified", "fraud_flag_unknown")
@@ -297,6 +300,10 @@ class PayoutAuthority:
             return GateResult("conflict", "loss_after_as_of")
         if f.intimation_date < f.loss_date:
             return GateResult("conflict", "intimation_before_loss")
+        if f.intimation_date > f.as_of:
+            return GateResult("conflict", "intimation_after_as_of")
+        if not f.survey_dates and f.status == "surveyed" and f.conditional_calculation:
+            return None  # item-only illustration, no assertion that a survey took place
         if not f.survey_dates:
             return GateResult("unverified", "no_survey_on_record")  # manual 4.1: surveyed before it is assessed
         if min(f.survey_dates) < f.intimation_date:
@@ -306,7 +313,7 @@ class PayoutAuthority:
         return None
 
     def _materials(self, f: ClaimFacts) -> GateResult | None:
-        if self.materials_valid_from is None or min(f.survey_dates) < self.materials_valid_from:
+        if self.materials_valid_from is None or min(f.survey_dates, default=f.intimation_date) < self.materials_valid_from:
             return GateResult("unverified", "material_register_not_in_force")
         if not f.items:
             return GateResult("unverified", "no_assessed_items")
@@ -339,7 +346,7 @@ class PayoutAuthority:
         return None
 
     def _circulars(self, f: ClaimFacts) -> GateResult:
-        first_survey = min(f.survey_dates)
+        first_survey = min(f.survey_dates, default=None)
         payments = sorted(f.payment_dates)
         approval = None
         if f.status in ("approved", "settled"):
@@ -350,7 +357,7 @@ class PayoutAuthority:
                 "loss_date": f.loss_date,
                 "intimation_date": f.intimation_date,
                 # The DB has no assignment or approval date (review items R-08, R-03): pass the bounds instead.
-                "survey_assigned_date": (f.intimation_date, first_survey),
+                "survey_assigned_date": (f.intimation_date, first_survey) if first_survey else None,
                 "approval_date": approval,
                 "payment_date": (payments[0], payments[-1]) if payments else None,
                 "policy_start_date": f.policy_start,

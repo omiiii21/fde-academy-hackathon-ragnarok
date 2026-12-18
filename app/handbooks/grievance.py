@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from evidence import EvidenceUnavailable
+from handbooks import claim_files
 from handbooks.base import (
     REFUSAL_OTHERS, HandbookSpec, WorkerContext, WorkerResult, _join, clarify, long_date, not_found, parse_day,
     quote, refused,
@@ -12,7 +13,7 @@ from handbooks.base import (
 from routeplan import RoutePlan
 
 SPEC = HandbookSpec(
-    id="grievance", version="1.1.0", intents=("grievance",),
+    id="grievance", version="1.2.0", intents=("grievance",),
     allowed_roles=("customer", "claims_executive", "claims_manager"), budget_s=3.0,
     summary="Own grievance status from rows; acknowledgement, resolution and escalation timelines from clauses; "
             "no legal advice (R4), only the grievance route.",
@@ -34,6 +35,9 @@ class GrievanceHandbook:
 
     def run(self, ctx: WorkerContext, plan: RoutePlan) -> WorkerResult:
         if plan.topic == "legal_advice":
+            if plan.scope.court_filing:
+                return refused("I can't advise on filing a court case. I can explain LaneSure's grievance process.",
+                               "legal_advice")
             return self._legal_advice(ctx)
         if plan.topic in TIMELINES:
             locator, pattern, lead = TIMELINES[plan.topic]
@@ -45,6 +49,8 @@ class GrievanceHandbook:
             if not m:
                 return not_found("unreadable", "I found the clause but couldn't read the timeline in it reliably.")
             value = m.group(1)
+            if plan.scope.document == "recording" and plan.topic == "grievance_resolution":
+                return claim_files.read_file(claim_files.complaint_deadline, ctx, plan.scope, chunk, value)
             answer = f"{lead.format(value=value)} Grievance Redressal Policy, {chunk.locator}: \"{quote(chunk)}\""
             return WorkerResult("answered", answer, value, [chunk.citation], requires_document=True, reason="timeline")
         ids = list(plan.scope.grievance_ids)

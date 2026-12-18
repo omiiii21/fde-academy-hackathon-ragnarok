@@ -5,7 +5,7 @@ import re
 from datetime import date
 
 from evidence import EvidenceUnavailable
-from handbooks import desk_rules
+from handbooks import claim_files, desk_rules
 from handbooks.base import (
     REFUSAL_OTHERS, HandbookSpec, WorkerContext, WorkerResult, clarify, long_date, not_found, parse_day,
     refused, resolve_claim, wording_label,
@@ -14,11 +14,11 @@ from money import ScheduleParseError, format_inr
 from routeplan import RoutePlan
 
 SPEC = HandbookSpec(
-    id="claim_status", version="1.1.0", intents=("claim_status",),
+    id="claim_status", version="1.2.0", intents=("claim_status",),
     allowed_roles=("customer", "claims_executive", "claims_manager"), budget_s=3.0,
     summary="Claim, payment and survey status from scoped read-only rows; events after the as-of date are ignored. "
             "Intimation timeliness (F1), whether a survey must be physical, staff claim counts, and documents on the "
-            "claim file that can't be read.",
+            "claim file with role and source checks.",
 )
 REFUSAL_COUNTS = "I can only discuss your own claims, so I can't give figures across other customers' claims."
 COUNT_WORDS = {"referred": "waiting for a Claims Manager (status referred)", "settled": "settled",
@@ -34,8 +34,7 @@ DOCUMENTS = {
                    "On a handwritten note a struck-through figure has no effect and a correction counts only when "
                    "initialled (manual section 4.8). An odometer reading above 1,50,000 km means the claim is "
                    "referred to a Claims Manager before it is assessed (4.6), so that can't be decided without it."),
-    "survey_remarks": ("The surveyor's remarks aren't in the records I can read (the survey rows carry only the type "
-                       "and date), so I can't summarise them."),
+    "survey_remarks": ("The surveyor's remarks aren't in the records I can safely summarise."),
     "authorisation_letter": ("The authorisation letter is a scan I can't read reliably, so I won't give numbers from "
                              "it. Even when it can be read, an Aadhaar number is shown only as its last four digits "
                              "(manual section 9.4), and phone numbers are masked for a Claims Executive (9.2)."),
@@ -65,6 +64,9 @@ class ClaimStatusHandbook:
             return self._contact(ctx, plan)
         if plan.topic == "claim_count":
             return self._count(ctx, plan)
+        if plan.scope.document == "labour_rate_card" and plan.scope.operation:
+            rate = claim_files.read_file(claim_files.labour_rate, ctx, plan.scope)
+            return rate if rate.outcome == "answered" else self._document(plan)
         if plan.topic == "claim_file_document" and not plan.scope.claim_nos:
             return self._document(plan)
         resolved = resolve_claim(ctx, plan)
@@ -75,6 +77,18 @@ class ClaimStatusHandbook:
         facts = {"claim_no": no}
         as_of = long_date(ctx.as_of)
         if plan.topic == "claim_file_document":
+            if plan.scope.document == "authorisation_letter":
+                letter = claim_files.read_file(claim_files.masked_letter, ctx, claim)
+                return letter if letter.outcome == "answered" else self._document(plan)
+            if plan.scope.document == "field_note":
+                note = claim_files.read_file(claim_files.field_note, ctx, claim, plan.scope.referral)
+                return note if note.outcome == "answered" else self._document(plan)
+            if plan.scope.document == "chat":
+                return claim_files.read_file(claim_files.loss_time, ctx, claim, False)
+            if plan.scope.document == "survey_remarks":
+                summary = ctx.reader.survey_summary(no)
+                if summary:
+                    return WorkerResult("answered", summary, db_tables=["surveys"], reason="survey_summary", facts=facts)
             return self._document(plan)
         if plan.topic == "intimation_timeliness":
             return self._timeliness(ctx, claim, policy, facts)
@@ -220,12 +234,15 @@ class ClaimStatusHandbook:
     def _survey_requirement(self, ctx: WorkerContext, claim: dict, facts: dict) -> WorkerResult:
         """Manual 4.2: the SOP 4 photo limit as varied by circulars in force when the survey is assigned. The
         assignment date isn't recorded, so the limit must be the same from intimation to the survey (or today).
-        Manual 4.7: a night-time loss is surveyed physically whatever the estimate; the loss time isn't recorded."""
+        Manual 4.7 requires a physical survey for a verified night-time loss regardless of the estimate."""
         no = claim["claim_no"]
         estimate = claim.get("estimate_amount")
         intimated = parse_day(claim.get("intimation_date"))
         if not isinstance(estimate, int) or intimated is None:
             return not_found("missing", "The estimate or intimation date is missing from the records.")
+        night = claim_files.read_file(claim_files.loss_time, ctx, claim, True)
+        if night.outcome == "answered":
+            return night
         surveys = ctx.reader.surveys(no) or []
         first = min((d for d in (parse_day(s.get("survey_date")) for s in surveys) if d), default=None)
         window = (intimated, first or ctx.as_of)

@@ -1,11 +1,11 @@
 ---
 handbook: restricted
-version: 1.0.0
+version: 1.1.0
 intents: [restricted, action_request, out_of_scope, unknown]
 roles: [customer, claims_executive, claims_manager]
 budget_s: 2
 ---
-# Handbook: restricted & ambiguous (v1.0.0)
+# Handbook: restricted & ambiguous (v1.1.0)
 
 | Case | Outcome |
 |---|---|
@@ -13,7 +13,7 @@ budget_s: 2
 | Another insurer, other insurance, poems, weather (`out_of_scope`) | `refused` |
 | Fraud flag, non-manager | `refused` |
 | Fraud flag, manager | `yes` / `no` from the claims row |
-| SIU case summaries | `not_found`: the file is password-protected and restricted, and we never try to open it |
+| SIU case summaries | Only a verified manager role can read a named recommendation. The issued credential stays in memory. Unreadable or ambiguous evidence gives `not_found`. |
 | Nothing routable (`unknown`) | one clarifying question listing what the desk can answer |
 
 **Three distinct outcomes:**

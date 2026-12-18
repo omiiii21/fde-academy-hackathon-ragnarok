@@ -7,7 +7,7 @@ import { onDeviceSttProvider, onDeviceTtsProvider } from '/portal/voice-lib/prov
 import {
   OUTCOME_COPY,
   answerSegments,
-  claimsNamed,
+  claimsNamed as seededClaims,
   classifyReply,
   displayValue,
   groundingChecks,
@@ -50,6 +50,10 @@ const VOICE_REASONS = {
   'audio-capture': 'No microphone detected.',
   'no-speech': 'No speech heard; try again.',
 };
+
+function claimsNamed(text) {
+  return [...new Set([...seededClaims(text), ...(text.toUpperCase().match(/\bIN-\d{2}-[A-F0-9]{6}\b/g) || [])])];
+}
 
 const CLAIM_ID_RE = /^CL-\d{2}-\d{7}$/i;
 const PAYOUT_OK_STATUSES = new Set(['assessed', 'approved', 'settled']);

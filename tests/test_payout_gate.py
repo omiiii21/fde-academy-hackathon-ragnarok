@@ -102,9 +102,10 @@ def test_clean_collision_clears_and_records_procedural_circulars(authority):
 
 
 @pytest.mark.parametrize("change,status,code", [
-    ({"cause": "flood_body"}, "outside_slice", "cause"),
-    ({"addons": "ZD"}, "outside_slice", "addons"),
-    ({"wording_version": "v5"}, "outside_slice", "wording_version"),
+    ({"cause": "theft"}, "outside_slice", "cause"),               # not a peril in clause C1
+    ({"addons": "ZD,XX"}, "outside_slice", "addons"),             # unknown add-on code
+    ({"addons": "ZD,ZD"}, "outside_slice", "addons"),             # a code listed twice: the record is malformed
+    ({"wording_version": "v6"}, "outside_slice", "wording_version"),  # the archived draft is never a wording
     ({"status": "surveyed"}, "not_assessed", "status"),
     ({"status": "referred"}, "not_assessed", "status"),
     ({"fraud_flag": True}, "unverified", "under_manager_review"),
@@ -122,8 +123,13 @@ def test_slice_and_record_checks_fail_closed(authority, change, status, code):
     assert (result.status, result.code) == (status, code)
 
 
-def test_v5_points_at_the_open_review(authority):
-    assert authority.check(replace(CLEAN, wording_version="v5")).refs == ("circular review R-11",)
+@pytest.mark.parametrize("change", [
+    {"wording_version": "v5"},                         # issued wording from 15 Dec 2026 (manual 1.30, 2.5, 2.9)
+    {"addons": "ZD"}, {"addons": "CON,EP,ZD"},         # add-on wording LS-PC-AO 2: the handbook applies N, K, P
+    {"cause": "flood_body"}, {"cause": "flood_engine"},  # C1 flood; E4 / Engine Protect is decided by the handbook
+])
+def test_gate_2_covers_v5_addons_and_flood(authority, change):
+    assert authority.check(replace(CLEAN, **change)).status == "clear"
 
 
 def test_loss_after_the_as_of_date_is_a_conflict(authority):
@@ -135,7 +141,10 @@ def test_loss_after_the_as_of_date_is_a_conflict(authority):
 @pytest.mark.parametrize("item,status,code", [
     ({"part_name": "Rear spoiler", "material": "plastic"}, "conflict", "material_group_mismatch"),   # the bulletins' error
     ({"part_name": "Roof rack", "material": "metal"}, "unverified", "part_not_in_register"),
-    ({"part_name": "Engine oil and coolant", "material": "consumable", "category": "consumable"}, "outside_slice", "consumables"),
+    ({"part_name": "Engine oil and coolant", "material": "consumable", "category": "consumable"}, "clear", "clear"),
+    ({"part_name": "Engine oil and coolant", "material": "consumable", "category": "body"}, "conflict",
+     "material_group_mismatch"),                                                                   # B8 line half-recorded
+    ({"part_name": "Fender", "material": "metal", "category": "consumable"}, "conflict", "material_group_mismatch"),
     ({"part_name": "Fender", "material": "metal", "action": "repair"}, "outside_slice", "item_action"),
 ])
 def test_every_line_is_checked_against_the_parts_register(authority, item, status, code):
@@ -144,11 +153,17 @@ def test_every_line_is_checked_against_the_parts_register(authority, item, statu
     assert (result.status, result.code) == (status, code)
 
 
-def test_parts_register_is_not_applied_before_it_took_effect(authority):
-    early = replace(CLEAN, policy_start=D(2026, 5, 1), policy_end=D(2027, 4, 30), wording_version="v3",
-                    loss_date=D(2026, 7, 20), intimation_date=D(2026, 7, 20), survey_dates=(D(2026, 7, 21),),
-                    payment_dates=())
-    assert authority.check(early).code == "material_register_not_in_force"
+def test_parts_register_runs_from_the_manual_annexure_e_date(authority):
+    """Annexure E of the manual (effective 1 April 2026, not amended by any endorsement) restates S1 row for row, so
+    a July 2026 survey is checked against it; a survey before 1 April 2026 still fails closed."""
+    def early(day):
+        return replace(CLEAN, policy_start=D(2025, 5, 1), policy_end=D(2026, 4, 30), wording_version="v3",
+                       loss_date=day, intimation_date=day, survey_dates=(day,), payment_dates=())
+    assert authority.materials_valid_from == D(2026, 4, 1)
+    assert authority.check(early(D(2026, 3, 31))).code == "material_register_not_in_force"
+    assert authority.check(early(D(2026, 4, 1))).status == "clear"
+    misrecorded = replace(early(D(2026, 4, 1)), items=(*ITEMS[:2], {**ITEMS[2], "material": "plastic"}))
+    assert authority.check(misrecorded).code == "material_group_mismatch"
 
 
 # ------------------------------------------------------------------------------------------------ circulars
@@ -157,17 +172,77 @@ def v3_collision(intimated: date, surveyed: date) -> ClaimFacts:
                    loss_date=intimated, intimation_date=intimated, survey_dates=(surveyed,), payment_dates=())
 
 
-@pytest.mark.parametrize("intimated,surveyed,expected", [
-    (D(2026, 9, 20), D(2026, 9, 21), "circular_unreviewed_in_scope"),   # inside 33's window: its scan needs a human
-    (D(2026, 10, 18), D(2026, 10, 21), "circular_unreviewed_in_scope"),  # assignment may straddle 33's end
-    (D(2026, 10, 20), D(2026, 10, 21), "clear"),                         # 36 has withdrawn 33 from 20 October
-    (D(2026, 9, 10), D(2026, 9, 12), "clear"),                           # before 33 started
+@pytest.mark.parametrize("intimated,surveyed,in_window", [
+    (D(2026, 9, 20), D(2026, 9, 21), True),     # inside 33's window: its scan is still unreviewed
+    (D(2026, 10, 18), D(2026, 10, 21), True),   # assignment may straddle 33's end: can't be ruled out
+    (D(2026, 10, 20), D(2026, 10, 21), False),  # 36 has withdrawn 33 from 20 October
+    (D(2026, 9, 10), D(2026, 9, 12), False),    # before 33 started
 ])
-def test_withdrawn_scan_blocks_only_inside_its_own_survey_window(authority, intimated, surveyed, expected):
+def test_withdrawn_scan_is_recorded_not_applied_inside_its_window(authority, intimated, surveyed, in_window):
+    """Circular 33 changes the photo-assessment limit only (survey mode). Its rendered page and every reading of it
+    are reviewed as amount-neutral, so inside its window it is recorded as unreviewed procedure, not a blocker."""
     result = authority.check(v3_collision(intimated, surveyed))
-    assert result.code == expected
-    if expected != "clear":
-        assert result.refs == ("LS/CL/2026/33",)
+    assert result.status == "clear"
+    assert ("LS/CL/2026/33" in result.unreviewed_procedural) is in_window
+    assert "LS/CL/2026/33" not in result.procedural
+
+
+def test_without_the_amount_review_the_unreviewed_scan_blocks_again(tmp_path):
+    authority_dir = tmp_path / "authority"
+    shutil.copytree(AUTHORITY_DIR, authority_dir)
+    (authority_dir / "circulars.amount_review.jsonl").unlink()
+    gated = load_payout_authority(DOCS, authority_dir)
+    assert gated.problems == ()
+    result = gated.check(v3_collision(D(2026, 9, 20), D(2026, 9, 21)))
+    assert (result.code, result.refs) == ("circular_unreviewed_in_scope", ("LS/CL/2026/33",))
+
+
+@pytest.mark.parametrize("edit,problem", [
+    ({"checksum": "0" * 64}, "amount review does not match the manifest"),
+    ({"changes": ["depreciation"]}, "an amount topic can't be reviewed as amount-neutral"),
+    ({"amount_neutral": False}, "amount review needs amount_neutral true"),
+])
+def test_a_bad_amount_review_makes_the_gate_unverified(tmp_path, edit, problem):
+    authority_dir = tmp_path / "authority"
+    shutil.copytree(AUTHORITY_DIR, authority_dir)
+    path = authority_dir / "circulars.amount_review.jsonl"
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    rows[0].update(edit)
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    gated = load_payout_authority(DOCS, authority_dir)
+    assert any(problem in p for p in gated.problems)
+    assert gated.check(CLEAN).code == "register_unverified"
+
+
+def test_amount_review_covers_exactly_the_unreviewed_scans(authority):
+    unreviewed = {r["circular_id"] for r in authority.circulars if r["reviewer_status"] == "needs_human"}
+    assert authority.amount_neutral == unreviewed == {"LS/CL/2026/33", "LS/CL/2026/41", "LS/CL/2026/44"}
+
+
+def test_circular_44_printed_limit_is_recorded_against_its_ocr_layer():
+    """The rendered page of 44 reads Rs 1,00,000 for the executive limit; its embedded OCR layer reads Rs 1,60,000.
+    The review records both and treats the circular as approval authority only, never as an amount."""
+    from pypdf import PdfReader
+    text = PdfReader(DOCS / "10_Circulars" / "Circular_LS-CL-2026-44_scanned.pdf").pages[0].extract_text()
+    assert "Rs 1,60,000" in text and "1,00,000" not in text          # the embedded layer the index must not trust
+    review = next(json.loads(line) for line in (AUTHORITY_DIR / "circulars.amount_review.jsonl").open(encoding="utf-8")
+                  if '"LS/CL/2026/44"' in line)
+    joined = " ".join(review["readings"])
+    assert "Rs 1,00,000" in joined and "Rs 1,60,000" in joined and review["changes"] == ["approval_authority"]
+
+
+def test_flood_in_the_west3_windows_records_41_and_44_as_unreviewed_procedure(authority):
+    rain = replace(CLEAN, cause="flood_body", policy_start=D(2026, 10, 2), policy_end=D(2027, 10, 1),
+                   loss_date=D(2026, 11, 25), intimation_date=D(2026, 11, 25), survey_dates=(D(2026, 11, 26),),
+                   payment_dates=())
+    result = authority.check(rain)
+    assert result.status == "clear" and "LS/CL/2026/41" in result.unreviewed_procedural
+    december = replace(rain, loss_date=D(2026, 12, 5), intimation_date=D(2026, 12, 5), survey_dates=(D(2026, 12, 6),))
+    result = authority.check(december)
+    assert result.status == "clear" and "LS/CL/2026/44" in result.unreviewed_procedural
+    assert "LS/CL/2026/41" not in result.unreviewed_procedural  # loss after 30 November
+    elsewhere = replace(december, loss_city="Mumbai")
+    assert not authority.check(elsewhere).unreviewed_procedural
 
 
 def test_collision_in_the_west3_rainfall_window_is_not_blocked_by_flood_circulars(authority):

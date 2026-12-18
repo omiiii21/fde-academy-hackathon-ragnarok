@@ -17,7 +17,9 @@ from datetime import date
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from auth import Caller, ScopedReader
-from evidence import EvidenceChunk, EvidenceLedger, EvidenceStore, EvidenceUnavailable, select_clause
+from evidence import (
+    EvidenceChunk, EvidenceLedger, EvidenceStore, EvidenceUnavailable, exclusion_reason, in_window, select_clause,
+)
 from routeplan import RoutePlan
 
 if TYPE_CHECKING:
@@ -92,6 +94,24 @@ class WorkerContext:
         return select_clause(self.evidence, family=family, locator=locator, role=self.caller.role,
                              policy_start=policy_start, event_date=event_date, as_of=self.as_of,
                              ledger=self.ledger)
+
+
+    def circular(self, circular_id: str, locator: str, *, event_date: date | None = None) -> EvidenceChunk:
+        """One paragraph of one named circular, trusted and in force on its own date basis; fail closed otherwise."""
+        self.check_deadline()
+        found = [c for c in self.evidence.find(family="circular", locator=locator) if c.version == circular_id]
+        if len(found) != 1:
+            raise EvidenceUnavailable("missing" if not found else "conflict", f"{circular_id} {locator}")
+        chunk = found[0]
+        day = event_date if chunk.applies_by == "event_date" else self.as_of
+        if day is None or not in_window(chunk, day):
+            raise EvidenceUnavailable("not_effective", f"{circular_id} {locator}")
+        reason = exclusion_reason(chunk, self.caller.role)
+        if reason is not None:
+            self.ledger.excluded.append((chunk.citation, reason))
+            raise EvidenceUnavailable("unreadable" if reason == "unreadable" else "missing", f"{circular_id} {locator}")
+        self.ledger.selected.append(chunk)
+        return chunk
 
 
 class Handbook(Protocol):
@@ -184,6 +204,10 @@ def resolve_policy_start(ctx: WorkerContext, plan: RoutePlan, family: str = "pol
         start = parse_day(policy["start_date"])
         return (start, policy, claim) if start else not_found("missing", "The policy start date is missing.")
     policy_nos = list(plan.scope.policy_nos)
+    if not policy_nos and plan.scope.policy_start is not None:  # "a policy that started on 16 December 2026"
+        return plan.scope.policy_start, None, None
+    if not policy_nos and plan.scope.today and not plan.scope.wording_version and not ctx.caller.is_customer:
+        return ctx.as_of, None, None  # "current wording", "starts today": a policy commencing on the as-of date
     if not policy_nos and plan.scope.wording_version:
         starts = [c.valid_from for c in ctx.evidence.by_family(family)
                   if c.version == plan.scope.wording_version and c.valid_from is not None]

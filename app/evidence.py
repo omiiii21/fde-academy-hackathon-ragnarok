@@ -257,6 +257,258 @@ def split_clauses(text: str) -> list[tuple[str, str]]:
     return [(loc, body) for loc, body in seen.items()]
 
 
+# Desk documents below the wording: the manual and the issued SOP (staff only, except the manual sections the desk
+# reads out to customers: documents and towing), and the text-layer circulars the manifest marks trusted. Scanned or
+# unreviewed circulars, the SOP copy under review, drafts and the archive are never loaded.
+MANUAL = {"source_id": "16_Motor_Claims_Manual_2026.pdf", "family": "claims_manual", "version": "LS-MCM-2026 v1.2",
+          "valid_from": date(2026, 4, 1), "valid_to": None, "applies_by": "none", "authority": "manual",
+          "confirm": ("Motor Claims Manual 2026", "Version 1.2", "Effective 1")}
+MANUAL_CUSTOMER_SECTIONS = frozenset({"section 1.14", "section 3.4", "section 7.2", "section 7.3", "section 7.4",
+                                      "Annexure C"})
+SOP = {"source_id": "04_Claims_Desk_SOP.docx", "family": "sop", "version": "SOP 2.3", "valid_from": None,
+       "valid_to": None, "applies_by": "none", "authority": "sop", "access": "staff",
+       "confirm": ("Standard Operating Procedure", "Version 2.3")}
+_MANUAL_SECTION = re.compile(r"^(?P<n>\d{1,2}\.\d{1,2})  (?P<body>\S.*)$")  # two spaces: a wrapped "1.14 does." is not a heading
+_SOP_HEAD = re.compile(r"^(?P<n>\d{1,2})\. (?P<title>[A-Z][A-Za-z ,'-]+)$")
+_PARAGRAPH = re.compile(r"^(?P<n>\d)\. (?P<body>\S.*)$")
+
+
+def split_manual(text: str) -> list[tuple[str, str]]:
+    """Numbered manual sections ("section 7.3") and Annexure C, the register of endorsements. Section text ends at
+    the next numbered section, heading or annexure; a repeated number makes both copies untrustworthy."""
+    out: list[tuple[str, list[str]]] = []
+    in_annex_c = False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith(("LaneSure General Insurance Limited", "Insurance is not a real company")):
+            continue
+        if line.startswith("Annexure C: Register of endorsements"):
+            in_annex_c = True
+            out.append(("Annexure C", [line]))
+            continue
+        if in_annex_c:
+            out[-1][1].append(line)
+            continue
+        m = _MANUAL_SECTION.match(line)
+        if m and out is not None:
+            out.append((f"section {m['n']}", [line]))
+        elif re.match(r"^(?:\d{1,2}\. [A-Z]|Annexure [A-E]|Contents|Section Subject)", line):
+            out.append(("", []))
+        elif out and out[-1][0]:
+            out[-1][1].append(line)
+    seen: dict[str, str] = {}
+    for locator, lines in (entry for entry in out if entry[0]):
+        seen[locator] = "" if locator in seen else "\n".join(lines)
+    return list(seen.items())
+
+
+def docx_paragraphs(path: Path) -> list[str]:
+    """Paragraph text of a .docx, standard library only. A document with tracked insertions or deletions is
+    refused: a tracked change is a proposal (manual 2.4), so the text would be ambiguous."""
+    import zipfile
+    with zipfile.ZipFile(path) as zf:
+        xml = zf.read("word/document.xml").decode("utf-8")
+    if "<w:ins " in xml or "<w:del " in xml:
+        raise ValueError("tracked changes")
+    paras = re.findall(r"<w:p[ >].*?</w:p>", xml, re.S)
+    texts = ("".join(re.findall(r"<w:t(?: [^>]*)?>([^<]*)</w:t>", p)) for p in paras)
+    import html
+    return [html.unescape(t).strip() for t in texts if t.strip()]
+
+
+def split_sop(paragraphs: list[str]) -> list[tuple[str, str]]:
+    out: list[tuple[str, list[str]]] = []
+    for para in paragraphs:
+        m = _SOP_HEAD.match(para)
+        if m:
+            out.append((f"section {m['n']}", [para]))
+        elif out:
+            out[-1][1].append(para)
+    seen: dict[str, str] = {}
+    for locator, lines in out:
+        seen[locator] = "" if locator in seen else "\n".join(lines)
+    return list(seen.items())
+
+
+def split_circular(text: str) -> list[tuple[str, str]]:
+    out: list[tuple[str, list[str]]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        m = _PARAGRAPH.match(line)
+        if m:
+            out.append((f"paragraph {m['n']}", [line]))
+        elif line.startswith(("Head of Claims", "LaneSure General Insurance Limited", "Fictional")):
+            out.append(("", []))
+        elif out and out[-1][0]:
+            out[-1][1].append(line)
+    return [(loc, "\n".join(lines)) for loc, lines in out if loc]
+
+
+def _desk_chunks(documents_dir: Path) -> list[EvidenceChunk]:
+    from pypdf import PdfReader
+    chunks: list[EvidenceChunk] = []
+
+    def add(meta: dict, pairs: list[tuple[str, str]], confirmed: bool, checksum: str, access_for=None) -> None:
+        for locator, body in pairs:
+            chunks.append(EvidenceChunk(
+                locator=locator, text=body, state="published", checksum=checksum,
+                extraction_method="text" if body else "unknown",
+                evidence_status="trusted" if confirmed and body else "unknown",
+                access=access_for(locator) if access_for else meta.get("access", "all_roles"),
+                **{k: v for k, v in meta.items() if k not in ("confirm", "access")},
+            ))
+    try:
+        path = documents_dir / MANUAL["source_id"]
+        text = "\n".join((pg.extract_text() or "") for pg in PdfReader(path).pages)
+        add(MANUAL, split_manual(text), all(c in text for c in MANUAL["confirm"]),
+            hashlib.sha256(path.read_bytes()).hexdigest(),
+            lambda loc: "all_roles" if loc in MANUAL_CUSTOMER_SECTIONS else "staff")
+    except Exception:
+        pass
+    try:
+        path = documents_dir / SOP["source_id"]
+        paras = docx_paragraphs(path)
+        joined = "\n".join(paras)
+        add(SOP, split_sop(paras), all(c in joined for c in SOP["confirm"]), hashlib.sha256(path.read_bytes()).hexdigest())
+    except Exception:
+        pass
+    try:
+        from data_pipeline.circular_authority import load_manifest, MANIFEST_PATH, to_evidence_chunk_kwargs
+        for row in load_manifest(MANIFEST_PATH):
+            if (row["extraction_method"] != "text" or row["evidence_status"] != "trusted" or row["state"] != "published"
+                    or row["reviewer_status"] == "needs_human"):
+                continue
+            path = documents_dir / row["relpath"]
+            data = path.read_bytes()
+            if hashlib.sha256(data).hexdigest() != row["checksum"]:
+                continue  # a changed circular is never loaded
+            text = "\n".join((pg.extract_text() or "") for pg in PdfReader(path).pages)
+            if f"Circular {row['circular_id']}" not in text:
+                continue
+            for locator, body in split_circular(text):
+                kwargs = to_evidence_chunk_kwargs(row, body)
+                kwargs["locator"] = locator
+                chunks.append(EvidenceChunk(**kwargs))
+    except Exception:
+        pass
+    chunks.extend(_printed_page_chunks(documents_dir))
+    chunks.extend(_network_chunks(documents_dir))
+    return chunks
+
+
+NETWORK_REGISTER = {"source_id": "07_Network_Garages_as_of_2026-11-01.xlsx", "family": "garage_register",
+                    "title": "LaneSure network garages as of 1 November 2026", "as_of": date(2026, 11, 1)}
+_GARAGE_BULLET = re.compile(r"\bG-\d{3}\b.*\bcashless network\b|\bcashless network\b.*\bG-\d{3}\b")
+
+
+def xlsx_rows(path: Path) -> list[list[str]]:
+    """Cell text of the first worksheet, standard library only. Formulas without a cached value read as ''."""
+    import html
+    import zipfile
+    with zipfile.ZipFile(path) as zf:
+        names = zf.namelist()
+        shared = []
+        if "xl/sharedStrings.xml" in names:
+            xml = zf.read("xl/sharedStrings.xml").decode("utf-8")
+            shared = [html.unescape("".join(re.findall(r"<t[^>]*>([^<]*)</t>", si)))
+                      for si in re.findall(r"<si>(.*?)</si>", xml, re.S)]
+        xml = zf.read("xl/worksheets/sheet1.xml").decode("utf-8")
+    rows = []
+    for row in re.findall(r"<row[^>]*>(.*?)</row>", xml, re.S):
+        cells = []
+        for attrs, inner in re.findall(r"<c ([^>]*?)(?:/>|>(.*?)</c>)", row, re.S):
+            v = re.search(r"<v>([^<]*)</v>", inner or "")
+            t = re.search(r"<is>.*?<t[^>]*>([^<]*)</t>", inner or "", re.S)
+            value = v.group(1) if v else (t.group(1) if t else "")
+            if 't="s"' in attrs and v:
+                value = shared[int(value)]
+            cells.append(html.unescape(value).strip())
+        rows.append(cells)
+    return rows
+
+
+def _network_chunks(documents_dir: Path) -> list[EvidenceChunk]:
+    """Manual 1.15 and 12.1: whether a garage is cashless on a date is the network register as changed by the weekly
+    bulletins. One chunk per register row (locator: the garage ID) and one per bulletin line that names a garage and
+    the cashless network (locator: "line N"). A register whose title or header doesn't match loads nothing."""
+    chunks: list[EvidenceChunk] = []
+    path = documents_dir / NETWORK_REGISTER["source_id"]
+    try:
+        rows = xlsx_rows(path)
+        checksum = hashlib.sha256(path.read_bytes()).hexdigest()
+    except Exception:
+        rows, checksum = [], ""
+    if rows and rows[0][:1] == [NETWORK_REGISTER["title"]] \
+            and rows[1][:5] == ["garage_id", "garage_name", "city", "cashless", "network_since"]:
+        seen: dict[str, int] = {}
+        for row in rows[2:]:
+            if len(row) >= 5 and re.fullmatch(r"G-\d{3}", row[0]):
+                seen[row[0]] = seen.get(row[0], 0) + 1
+        for row in rows[2:]:
+            if len(row) < 5 or seen.get(row[0]) != 1 or row[3] not in ("Yes", "No") \
+                    or not re.fullmatch(r"\d{4}-\d{2}", row[4]):
+                continue
+            chunks.append(EvidenceChunk(
+                source_id=NETWORK_REGISTER["source_id"], locator=row[0], family="garage_register",
+                text=f"{row[0]} | {row[1]} | {row[2]} | cashless {row[3]} | network since {row[4]}",
+                version="2026-11-01", authority="register", state="published", valid_from=NETWORK_REGISTER["as_of"],
+                valid_to=None,
+                applies_by="none", access="all_roles", extraction_method="table", evidence_status="trusted",
+                checksum=checksum))
+    for md in sorted((documents_dir / "11_Weekly_Bulletins").glob("bulletin_????-??-??.md")):
+        try:
+            issued = date.fromisoformat(md.stem.removeprefix("bulletin_"))
+            text = md.read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            continue
+        if not text.startswith("# Claims Desk Weekly Bulletin"):
+            continue
+        for n, line in enumerate(text.splitlines(), 1):
+            if line.startswith("- ") and _GARAGE_BULLET.search(line):
+                chunks.append(EvidenceChunk(
+                    source_id=md.name, locator=f"line {n}", family="bulletin", text=line[2:].strip(),
+                    version=issued.isoformat(), authority="bulletin", state="published", valid_from=issued, valid_to=None,
+                    applies_by="none", access="all_roles", extraction_method="text", evidence_status="trusted",
+                    checksum=hashlib.sha256(text.encode("utf-8")).hexdigest(), topics=("cashless_network",)))
+    return chunks
+
+
+def _printed_page_chunks(documents_dir: Path) -> list[EvidenceChunk]:
+    """A scanned circular is never read from an embedded text layer (circular 44's disagrees with its printed image)
+    and an image-only scan has none. Its printed page can be used only through a reviewed transcription in the
+    amount review register, pinned to the scan's checksum: the printed layer, read by OCR at or above the minimum
+    confidence and checked against the rendered page. Anything that doesn't match loads nothing."""
+    import json
+    from data_pipeline.circular_authority import MANIFEST_PATH, load_manifest, to_evidence_chunk_kwargs
+    review_path = MANIFEST_PATH.parent / "circulars.amount_review.jsonl"
+    chunks: list[EvidenceChunk] = []
+    try:
+        manifest = {row["circular_id"]: row for row in load_manifest(MANIFEST_PATH)}
+        reviews = [json.loads(line) for line in review_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    except Exception:
+        return []
+    for review in reviews:
+        printed, row = review.get("printed_page"), manifest.get(review.get("circular_id"))
+        if not isinstance(printed, dict) or row is None or review.get("checksum") != row["checksum"] \
+                or review.get("reviewer_status") not in ("agent_checked", "human_verified") \
+                or row["state"] != "published" or row["evidence_status"] not in ("layer_conflict", "unknown") \
+                or row["extraction_method"] != "ocr" or (row["confidence"] or 0) < MIN_OCR_CONFIDENCE:
+            continue
+        try:
+            if hashlib.sha256((documents_dir / row["relpath"]).read_bytes()).hexdigest() != row["checksum"]:
+                continue
+        except OSError:
+            continue
+        for locator, body in printed.items():
+            if not re.fullmatch(r"paragraph \d", locator) or not body.startswith(locator.split()[1] + ". "):
+                continue
+            kwargs = to_evidence_chunk_kwargs(row, body)
+            kwargs.update(locator=locator, evidence_status="trusted", extraction_method="ocr",
+                          flags=("printed_layer", review["reviewer_status"]))
+            chunks.append(EvidenceChunk(**kwargs))
+    return chunks
+
+
 def load_interim_store(documents_dir: str | Path) -> InMemoryEvidenceStore:
     from pypdf import PdfReader  # imported lazily so tests that never touch PDFs don't need it
 
@@ -278,4 +530,38 @@ def load_interim_store(documents_dir: str | Path) -> InMemoryEvidenceStore:
                 evidence_status="trusted" if confirmed and body else "unknown",
                 **meta,
             ))
+    chunks.extend(_desk_chunks(Path(documents_dir)))
+    chunks.extend(_addendum_chunks(Path(documents_dir)))
     return InMemoryEvidenceStore(chunks, exceptions_indexed=False)
+
+
+ADDENDA_REGISTER = Path(__file__).with_name("data_pipeline") / "authority" / "rate_card_addenda.json"
+
+
+def _addendum_chunks(documents_dir: Path, register: Path = ADDENDA_REGISTER) -> list[EvidenceChunk]:
+    """An approved addendum whose rate table is an image: the transcribed table becomes a trusted chunk only when the
+    original's checksum matches the register and its text layer confirms what it replaces and from when."""
+    import json
+    from pypdf import PdfReader
+    out: list[EvidenceChunk] = []
+    try:
+        entries = json.loads(register.read_text(encoding="utf-8"))["addenda"]
+    except Exception:
+        return out
+    for entry in entries:
+        try:
+            path = documents_dir / entry["relpath"]
+            data = path.read_bytes()
+            text = " ".join(" ".join((pg.extract_text() or "") for pg in PdfReader(path).pages).split())
+        except Exception:
+            continue
+        ok = (hashlib.sha256(data).hexdigest() == entry["checksum"] and entry["reviewer_status"] != "needs_human"
+              and all(phrase in text for phrase in entry["confirm"]))
+        body = "\n".join([f"Schedule A as revised by {entry['version']}", *entry["schedule_a"]])
+        out.append(EvidenceChunk(
+            source_id=entry["source_id"], locator=entry["locator"], text=body, family="rate_addendum",
+            version=entry["version"], authority="endorsement", state="published",
+            valid_from=date.fromisoformat(entry["valid_from"]), valid_to=None, applies_by=entry["applies_by"],
+            extraction_method="table", evidence_status="trusted" if ok else "unknown",
+            checksum=hashlib.sha256(data).hexdigest()))
+    return out

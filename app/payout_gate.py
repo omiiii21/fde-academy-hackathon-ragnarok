@@ -1,23 +1,29 @@
-"""Scoped evidence gate for one payout slice. It replaces the global ``exceptions_indexed`` switch for this slice
-only; every other payout still fails closed.
+"""Scoped evidence gate for own-damage payouts. It replaces the global ``exceptions_indexed`` switch for the
+claims it can check; every other payout still fails closed.
 
-The slice: a repair-basis own-damage claim whose
-  * cause is collision and whose policy record lists no add-on (no C4A, N1-N5 or P1-P2 rule is applied);
-  * governing wording, chosen by commencement date (A1, A2), is v3 or v4. v5 stays out while circular review
-    R-11 is open (no circular announces v5 and bulletin 2026-12-14 calls it "being finalised");
+Gate 2.0 covers an own-damage claim whose
+  * cause is one the payout handbook maps to a peril named in clause C1 (collision; flood_body and flood_engine
+    as flood or inundation). Whether E4 excludes engine water damage is decided by the handbook before the gate;
+  * policy record lists only known add-on codes (ZD, CON, EP: add-on wording N1-N5, K1-K2, P1-P2);
+  * governing wording, chosen by commencement date (A1, A2), is v3, v4 or v5. v5 is the issued wording for
+    policies from 15 December 2026: manual 1.30 names it, 2.5 rules out only drafts and archived copies, and
+    2.9 says a bulletin that differs (2026-12-14, "being finalised") does not change the document;
   * status is assessed, approved or settled: no amount before parts and labour are agreed (SOP 8 and 9);
   * the claim carries no fraud flag: a flagged claim may be with the SIU, whose findings are restricted and are
     never opened here (manual 10.2-10.4), so the figure can't be verified;
   * loss falls inside the policy period and on or before the as-of date, with intimation and survey after it;
-  * lines are all replaced parts (C3) whose recorded material group matches the reviewed register (manual
-    Annexure E, restating Surveyor Guidelines S1), surveyed while that register is in force.
+  * lines are all replaced parts (C3) or consumables (B8) whose recorded material group matches the reviewed
+    register (manual Annexure E, in force from 1 April 2026 and restated by Surveyor Guidelines S1), surveyed
+    while that register is in force.
 
 Time-bound documents:
   * Circulars (PR #3's manifest, read with each row's own date basis, cause and place). The payout is blocked when
-    a row that is in scope, or can't be ruled out, either touches the amount or rests on unreviewed evidence
-    (``needs_human``, layer conflict, low OCR). Trusted rows that only change procedure (survey mode, approval
-    authority, KYC, intimation) are recorded, not applied: under manual 2.2 a circular changes the wording only
-    when it says so, and none of the 25 does.
+    a row that is in scope, or can't be ruled out, touches the amount, or rests on unreviewed evidence
+    (``needs_human``, layer conflict, low OCR) without an amount review. ``circulars.amount_review.jsonl`` records,
+    per scan and pinned to its checksum, that every reading of the rendered page and any text layer changes only
+    procedure (survey mode, intimation, approval authority). Such a row is recorded as procedural and unreviewed,
+    never applied. Trusted rows that only change procedure are recorded, not applied: under manual 2.2 a circular
+    changes the wording only when it says so, and none of the 25 does.
   * Bulletins (``bulletins.review.jsonl``): a bulletin reports changes and never changes the wording (manual 1.9,
     2.9). The payout is blocked if any item published by the as-of date might change the amount, or asks for a
     data check this gate does not run.
@@ -42,9 +48,11 @@ from data_pipeline.circular_authority import (
 
 BULLETIN_REGISTER = AUTHORITY_DIR / "bulletins.review.jsonl"
 MATERIAL_REGISTER = AUTHORITY_DIR / "part_materials.json"
+AMOUNT_REVIEW = AUTHORITY_DIR / "circulars.amount_review.jsonl"
 
-SLICE_CAUSES = frozenset({"collision"})
-SLICE_VERSIONS = frozenset({"v3", "v4"})
+SLICE_CAUSES = frozenset({"collision", "flood_body", "flood_engine"})  # claims.cause values with a verified C1 peril
+SLICE_ADDONS = frozenset({"ZD", "CON", "EP"})                          # add-on wording LS-PC-AO 2
+SLICE_VERSIONS = frozenset({"v3", "v4", "v5"})
 ASSESSED_STATUSES = frozenset({"assessed", "approved", "settled"})
 MATERIAL_GROUPS = frozenset({"plastic", "metal", "fibreglass", "glass", "tyre", "battery", "rubber", "consumable"})
 IMPLEMENTED_CHECKS = frozenset({"material_group_per_S1"})
@@ -64,6 +72,7 @@ class GateResult:
     code: str                          # short reason code for traces; never a claim, policy or customer value
     refs: tuple[str, ...] = ()         # public document references or part names that explain the code
     procedural: tuple[str, ...] = ()   # trusted circulars in scope (or not ruled out) that change procedure only
+    unreviewed_procedural: tuple[str, ...] = ()  # in scope, scan unreviewed, but amount-neutral on every reading
 
     @property
     def clear(self) -> bool:
@@ -208,6 +217,34 @@ def verify_material_sources(register: dict, documents_dir: Path) -> list[str]:
     return problems
 
 
+# ------------------------------------------------------------------------------------------------ amount review
+def validate_amount_reviews(reviews: list[dict], circulars: list[dict]) -> list[str]:
+    """Each review must point at a manifest row with the same checksum and say, with a basis, that every reading
+    changes procedure only. A review never makes a row trusted; it only stops a procedural row blocking an amount."""
+    errors: list[str] = []
+    by_id = {row["circular_id"]: row for row in circulars}
+    seen: set[str] = set()
+    for review in reviews:
+        rid = review.get("circular_id", "?")
+        row = by_id.get(rid)
+        if row is None or review.get("checksum") != row["checksum"]:
+            errors.append(f"{rid}: amount review does not match the manifest")
+            continue
+        if rid in seen:
+            errors.append(f"{rid}: amount review listed twice")
+        seen.add(rid)
+        if review.get("amount_neutral") is not True or not review.get("basis") or not review.get("readings"):
+            errors.append(f"{rid}: amount review needs amount_neutral true, readings and a basis")
+        if set(review.get("changes") or []) & AMOUNT_TOPICS or set(row["topics"]) & AMOUNT_TOPICS \
+                or row["affects_payable_amount"] is not False:
+            errors.append(f"{rid}: an amount topic can't be reviewed as amount-neutral")
+        if review.get("reviewer_status") not in ("agent_checked", "human_verified"):
+            errors.append(f"{rid}: amount review not checked")
+        if any(len(s) > MAX_STRING for s in _strings(review)):
+            errors.append(f"{rid}: amount review strings too long")
+    return errors
+
+
 # ------------------------------------------------------------------------------------------------ the gate
 @dataclass(frozen=True)
 class PayoutAuthority:
@@ -216,6 +253,7 @@ class PayoutAuthority:
     materials: Mapping[str, str]
     materials_valid_from: date | None
     problems: tuple[str, ...] = field(default_factory=tuple)
+    amount_neutral: frozenset[str] = frozenset()  # circular ids whose scan is reviewed as procedural on every reading
 
     def check(self, facts: ClaimFacts) -> GateResult:
         if self.problems:
@@ -234,10 +272,11 @@ class PayoutAuthority:
     def _slice(f: ClaimFacts) -> GateResult | None:
         if (f.cause or "").lower() not in SLICE_CAUSES:
             return GateResult("outside_slice", "cause")
-        if (f.addons or "").strip():
+        codes = [c.strip() for c in (f.addons or "").split(",") if c.strip()]
+        if set(codes) - SLICE_ADDONS or len(codes) != len(set(codes)):
             return GateResult("outside_slice", "addons")
         if f.wording_version not in SLICE_VERSIONS:
-            return GateResult("outside_slice", "wording_version", ("circular review R-11",) if f.wording_version == "v5" else ())
+            return GateResult("outside_slice", "wording_version")
         if (f.status or "").lower() not in ASSESSED_STATUSES:
             return GateResult("not_assessed", "status")
         if f.fraud_flag is None:
@@ -277,8 +316,9 @@ class PayoutAuthority:
             part = item.get("part_name") or ""
             group = self.materials.get(part)
             recorded = (item.get("material") or "").lower()
-            if "consumable" in (group, recorded) or (item.get("category") or "").lower() == "consumable":
-                return GateResult("outside_slice", "consumables")
+            category_consumable = (item.get("category") or "").lower() == "consumable"
+            if category_consumable != (recorded == "consumable"):
+                return GateResult("conflict", "material_group_mismatch", (part[:60],))
             if group is None:
                 return GateResult("unverified", "part_not_in_register", (part[:60],))
             if recorded != group:
@@ -317,6 +357,7 @@ class PayoutAuthority:
             },
         )
         procedural: list[str] = []
+        unreviewed: list[str] = []
         for row in self.circulars:
             verdict = check_circulars([row], topics=row["topics"], claim=ctx).verdicts[0]
             if verdict.outcome == "skipped":
@@ -326,9 +367,12 @@ class PayoutAuthority:
             if touches_amount:
                 return GateResult("unverified", "circular_may_change_amount", (rid,))
             if evidence_problem(row) is not None:
+                if rid in self.amount_neutral:  # every reading of the scan changes procedure only: record, don't apply
+                    unreviewed.append(rid)
+                    continue
                 return GateResult("unverified", "circular_unreviewed_in_scope", (rid,))
             procedural.append(rid)
-        return GateResult("clear", "clear", procedural=tuple(procedural))
+        return GateResult("clear", "clear", procedural=tuple(procedural), unreviewed_procedural=tuple(unreviewed))
 
 
 def load_payout_authority(documents_dir: str | Path, authority_dir: Path = AUTHORITY_DIR) -> PayoutAuthority:
@@ -358,10 +402,21 @@ def load_payout_authority(documents_dir: str | Path, authority_dir: Path = AUTHO
         problems += found or verify_material_sources(materials, documents_dir)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         problems.append(f"material register unusable ({type(exc).__name__})")
+    neutral: set[str] = set()
+    try:
+        if (authority_dir / AMOUNT_REVIEW.name).exists():
+            with open(authority_dir / AMOUNT_REVIEW.name, encoding="utf-8") as fh:
+                reviews = [json.loads(line) for line in fh if line.strip()]
+            found = validate_amount_reviews(reviews, circulars)
+            problems += found
+            if not found:
+                neutral = {review["circular_id"] for review in reviews}
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        problems.append(f"circular amount review unusable ({type(exc).__name__})")
     valid_from = None
     try:
         valid_from = _day(materials.get("valid_from")) if materials else None
     except ValueError:
         pass
     return PayoutAuthority(tuple(circulars), tuple(bulletins), dict(materials.get("groups") or {}), valid_from,
-                           tuple(problems))
+                           tuple(problems), frozenset(neutral))

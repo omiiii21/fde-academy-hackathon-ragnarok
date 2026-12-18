@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import date
 
 from inference import Completion, InferenceAdapter, InferenceError, minimize_question
 from routeplan import (
@@ -29,7 +30,7 @@ _OVERRIDE = re.compile(
 )
 _OUT_OF_SCOPE = re.compile(
     r"\b(?:poem|joke|weather|recipe|cricket|share price|stock tips?|bitcoin|movie|song|essay|horoscope"
-    r"|health insurance|mediclaim|life insurance|sahyadri)\b",
+    r"|health insurance|mediclaim|life insurance|sahyadri|hospitali[sz]\w*)\b",
     re.I,
 )
 _RESTRICTED = re.compile(r"\b(?:fraud|siu|special investigation)\b", re.I)
@@ -57,7 +58,7 @@ _COVERAGE_TOPICS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("engine_water_damage", re.compile(r"\bengine\b.*\b(?:water|flood|hydrostatic)|\b(?:water|flood)\w*\b.*\bengine\b", re.I)),
     ("intimation_deadline", re.compile(
         r"\b(?:intimat\w*|report\w*|inform\w*|notify\w*)\b.*\b(?:within|how long|deadline|how many|time limit|late)\b"
-        r"|\b(?:how long|how many (?:hours|days)|deadline|time limit)\b.*\b(?:intimat\w*|report\w*|inform\w*|notify\w*)\b", re.I)),
+        r"|\b(?:how long|how soon|how many (?:hours|days)|deadline|time limit)\b.*\b(?:intimat\w*|report\w*|inform\w*|notify\w*)\b", re.I)),
     ("settlement_time", re.compile(
         r"\b(?:settle|settlement)\b.*\b(?:how long|how many days|within|time)\b"
         r"|\b(?:how long|how many days)\b.*\bsettle\w*", re.I)),
@@ -81,6 +82,32 @@ _MATERIALS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("battery", re.compile(r"\batter(?:y|ies)\b", re.I)),
 )
 _VERSION = re.compile(r"\b(?:wording\s+)?(?:version|v)\s?([345])\b", re.I)
+_MONTHS = {m: i for i, m in enumerate(("january", "february", "march", "april", "may", "june", "july", "august",
+                                       "september", "october", "november", "december"), 1)}
+_DATE = r"(\d{1,2}) (january|february|march|april|may|june|july|august|september|october|november|december) (\d{4})"
+_START = re.compile(rf"\b(?:start\w*|commenc\w*|begin\w*|incept\w*)\b(?: on)?(?: or after)?(?: on)? {_DATE}", re.I)
+_TODAY = re.compile(r"\b(?:today|current(?:ly)?|now|at present)\b", re.I)
+_AMOUNT = re.compile(r"(?:₹|\brs\.?|\binr)\s?([\d,]{2,})", re.I)
+CITIES = ("Mumbai", "Delhi", "Bengaluru", "Chennai", "Kolkata", "Hyderabad", "Pune", "Thane", "Kolhapur", "Satara",
+          "Sangli", "Nashik", "Goa", "Coimbatore", "Mysuru", "Gurugram", "Noida", "Ghaziabad")
+_CITY = re.compile(r"\b(" + "|".join(CITIES) + r")\b", re.I)
+_DOCUMENTS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("fax", re.compile(r"\bfax", re.I)),
+    ("chat", re.compile(r"\bchat\b|\bwhatsapp\b", re.I)),
+    ("field_note", re.compile(r"\bodometer\b|\bfield note\b|referred to a claims manager before", re.I)),
+    ("authorisation_letter", re.compile(r"\bauthori[sz]ation letter\b|\baadhaar\b", re.I)),
+    ("survey_remarks", re.compile(r"\bsurveyor'?s? remarks\b|\bremarks\b", re.I)),
+    ("labour_rate_card", re.compile(r"\blabou?r rate\b", re.I)),
+)
+_STATUS_WORDS = (("referred", r"waiting for a claims manager|\breferred\b"), ("settled", r"\bsettled\b"),
+                 ("approved", r"\bapproved\b"), ("rejected", r"\brejected\b"))
+
+
+def _date(match: re.Match) -> date | None:
+    try:
+        return date(int(match.group(3)), _MONTHS[match.group(2).lower()], int(match.group(1)))
+    except ValueError:
+        return None
 
 
 def extract_scope(question: str, known_refs: dict[str, tuple[str, ...]] | None = None) -> Scope:
@@ -91,7 +118,23 @@ def extract_scope(question: str, known_refs: dict[str, tuple[str, ...]] | None =
             if field in found and refs:
                 found[field] = tuple(refs)
     material = next((name for name, p in _MATERIALS if p.search(question)), None)
-    return Scope(**found, wording_version=f"v{version.group(1)}" if version else None, material=material)
+    start = _START.search(question)
+    dated = [m for m in re.finditer(_DATE, question, re.I) if not (start and m.start() >= start.start()
+                                                                    and m.end() <= start.end())]
+    garages = list(dict.fromkeys(re.findall(r"\bG-\d{3}\b", question)))
+    amount = _AMOUNT.search(question)
+    city = _CITY.search(question)
+    document = next((name for name, p in _DOCUMENTS if p.search(question)), None)
+    status = next((name for name, pattern in _STATUS_WORDS if re.search(pattern, question, re.I)), None)
+    subject = ("electric_vehicle" if re.search(r"\belectric\b|\bEV\b", question, re.I)
+               else "aadhaar" if re.search(r"\baadhaar\b", question, re.I) else None)
+    return Scope(**found, wording_version=f"v{version.group(1)}" if version else None, material=material,
+                 policy_start=_date(start) if start else None,
+                 amount_inr=int(amount.group(1).replace(",", "")) if amount and amount.group(1).strip(",") else None,
+                 city=next(c for c in CITIES if c.lower() == city.group(1).lower()) if city else None,
+                 document=document, status=status, subject=subject, today=bool(_TODAY.search(question)),
+                 on_date=_date(dated[0]) if len(dated) == 1 else None,
+                 garage_id=garages[0] if len(garages) == 1 else None)
 
 
 def _plan(intent: str, topic: str, scope: Scope, missing: tuple[str, ...] = (), planner: str = "rules",
@@ -116,6 +159,9 @@ class RulesPlanner:
             return _plan("restricted", topic, scope)
         if _OUT_OF_SCOPE.search(q):
             return _plan("out_of_scope", "none", scope)
+        if re.search(r"\bconsumer (?:court|forum)\b|\blegal action\b|\blawyer\b|\badvocate\b|\bsue\b"
+                     r"|\bfile a case\b", q, re.I):
+            return _plan("grievance", "legal_advice", scope)  # SOP 8, policy R4: the desk never advises on legal action
         if _GRIEVANCE.search(q) or scope.grievance_ids or "[GRIEVANCE_REF]" in q:
             if re.search(r"\backnowledg\w*", q, re.I):
                 topic = "grievance_acknowledgement"
@@ -126,14 +172,45 @@ class RulesPlanner:
             else:
                 topic = "grievance_resolution"
             return _plan("grievance", topic, scope)
+        if scope.document is not None and (has_claim or scope.document == "labour_rate_card"):
+            return _plan("claim_status", "claim_file_document", scope)
+        if has_claim and re.search(r"\b(?:who (?:has|holds) the authority|authority to approve|who (?:can|may|should|will) "
+                                   r"approve|approv\w* authority|approving authority|sign(?:s|ed)? off|which role)\b", q, re.I):
+            return _plan("payout", "approval_authority", scope)
+        if has_claim and re.search(r"\bon time\b|\b(?:intimated|reported) (?:late|in time|within)\b|\blate intimation\b", q, re.I):
+            return _plan("claim_status", "intimation_timeliness", scope)
+        if has_claim and re.search(r"\b(?:need|needs|require|requires|must)\b.{0,30}\b(?:physical survey|inspected in person)\b", q, re.I):
+            return _plan("claim_status", "survey_requirement", scope)
+        if not has_claim and re.search(r"\bhow many claims\b|\bnumber of claims\b|\bcount\b.{0,30}\bclaims\b", q, re.I):
+            return _plan("claim_status", "claim_count", scope)
+        if has_claim and re.search(r"\b(?:what (?:we|lanesure) owes?|owe on|calculate|work out|compute)\b", q, re.I):
+            return _plan("payout", "claim_payout", scope)
         if _CONTACT.search(q) and (has_customer or has_claim):
             return _plan("claim_status", "contact_details", scope)
+        if re.search(r"\b(?:nil|zero)[ -]?dep\w*", q, re.I):
+            if scope.material and re.search(r"\b(?:how much|kitna|kitni|what (?:rate|percent)|rate)\b", q, re.I):
+                return _plan("rate_lookup", "depreciation_rate", scope)  # N2 keeps the Schedule A rate: a rate question
+            return _plan("policy_coverage", "nil_depreciation", scope)
+        if re.search(r"\bengine protect\b", q, re.I) and re.search(r"\b(?:cap|limit|maximum|most|up to|ceiling)\b", q, re.I):
+            return _plan("policy_coverage", "engine_protect_cap", scope)
+        if re.search(r"\btow\w*|\bflatbed\b|\bhauled\b", q, re.I):
+            return _plan("policy_coverage", "towing_limit", scope)
+        if re.search(r"\b(?:rc(?: book)?|registration certificate)\b", q, re.I) and \
+                re.search(r"\b(?:lost|lose|missing|instead|damaged|financier|stolen)\b", q, re.I):
+            return _plan("policy_coverage", "lost_rc", scope)
+        if re.search(r"\bhow often\b.*\bupdate|\bupdate\w*\b.*\bwhile\b.*\bopen\b", q, re.I):
+            return _plan("policy_coverage", "customer_updates", scope)
+        if not has_claim and re.search(r"\bassessed on photo\w*|\bphoto(?:graph)?s?\b.*\bwithout a physical survey"
+                                       r"|\bphoto[- ]assessment limit\b", q, re.I):
+            return _plan("policy_coverage", "photo_assessment_limit", scope)
         rate_word = _DEPRECIATION.search(q) or _DEDUCTIBLE.search(q)
         if _DEPRECIATION.search(q) and re.search(r"\blabou?r\b", q, re.I):
             return _plan("policy_coverage", "depreciation_rule", scope)
         if _PAID_PAST.search(q):
             topic = "payment_date" if re.search(r"\b(?:when|which date|what date|kab)\b", q, re.I) else "payment_status"
             return _plan("claim_status", topic, scope, () if has_claim else ("claim_no",))
+        if not has_claim and re.search(r"\bconsumables?\b", q, re.I) and scope.amount_inr is not None:
+            return _plan("policy_coverage", "consumables", scope)  # a hypothetical: C4A of the wording for that start
         if _PAYOUT.search(q) and not rate_word:
             if has_claim or re.search(r"\b(?:claim|car|repair|accident|damage|mujhe|lanesure)\b", q, re.I):
                 return _plan("payout", "claim_payout", scope, () if has_claim else ("claim_no",))
@@ -155,7 +232,7 @@ class RulesPlanner:
 
 
 # ---------------------------------------------------------------------------------------------- model planner
-PROMPT_VERSION = "planner-prompt/1.1"
+PROMPT_VERSION = "planner-prompt/1.2"
 SYSTEM_PROMPT = (
     "You route questions for a motor-insurance claims desk. You do NOT answer them.\n"
     "Return one JSON object with exactly these keys: intent, topic, missing_fields, confidence.\n"

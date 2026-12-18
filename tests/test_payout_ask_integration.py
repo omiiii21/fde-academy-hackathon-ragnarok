@@ -224,10 +224,29 @@ def test_another_customers_claim_and_a_missing_claim_look_the_same(desk):
     assert other == missing
 
 
+# ------------------------------------------------------------------------------------------------ handbook 2.0 routes
+# Claims that v1.1 refused now have a verified route (tests/test_payout_routes_ask.py covers every route in depth):
+#   3. flood_body under C1 (flood), body lines only: the same C8 sum as claim 1 = 21,800. Stored 20,000 differs.
+#   4. Nil Depreciation, first claim on the policy, car under 5 years at start (N1, N4); no tyre, tube or battery:
+#      7,000 + 12,000 + 6,500 + 4,000 = 29,500 + labour 3,800 = 33,300; N5: less 2,500 and 2,000 -> 28,800.
+#   5. v3, survey inside circular 33's window. 33 changes only the photo-assessment limit, so it is recorded, not
+#      applied. Age 46 months -> metal 25%; plastic 50% (v3): 3,500 + 9,000 + 6,500 + 2,800 = 21,800 + 3,800 = 25,600;
+#      less v3 compulsory 2,000 (above 1,500 cc) and voluntary 2,000 -> 21,600. Stored 21,800 differs.
+@pytest.mark.parametrize("n,value,extra,phrase", [
+    (3, 21800, [f"{V4}, clause C1"], "differs from the wording calculation"),
+    (4, 28800, [f"03_Addon_Covers_Wording.pdf, clause N{i}" for i in range(1, 6)], "Nil Depreciation applies"),
+    (5, 21600, [], "differs from the wording calculation"),
+])
+def test_routes_added_in_handbook_2_are_hand_checked(desk, n, value, extra, phrase):
+    body = desk()("ST-951", "claims_executive", pay(n))
+    wording = V3 if n == 5 else V4
+    assert body["value"] == value, body["answer"]
+    assert body["sources"] == [f"{wording}, clause C8", f"{wording}, Schedule A", f"{wording}, Schedule B", *extra, DB_TABLES]
+    assert phrase in body["answer"]
+
+
 # ------------------------------------------------------------------------------------------------ unrelated claims
 @pytest.mark.parametrize("n,value,phrase", [
-    (3, None, "non-collision"),           # flood: E4 and Engine Protect checks are out of scope
-    (4, None, "add-on"),                  # Nil Depreciation on the policy
     (9, None, "assessed stage"),          # surveyed only: SOP 8, no amount before assessment
 ])
 def test_claims_outside_the_slice_get_no_figure(desk, n, value, phrase):
@@ -238,7 +257,6 @@ def test_claims_outside_the_slice_get_no_figure(desk, n, value, phrase):
 
 # ------------------------------------------------------------------------------------------------ unavailable / conflicting
 @pytest.mark.parametrize("n,phrase", [
-    (5, "couldn't be verified"),          # survey assigned inside circular 33's window; its scan needs a human
     (7, "material group"),                # rear spoiler recorded as plastic: S1 says fibreglass
     (8, "different wording version"),     # record says v3, the start date selects v4
 ])

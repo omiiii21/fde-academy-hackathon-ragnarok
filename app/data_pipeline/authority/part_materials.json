@@ -1,6 +1,6 @@
 {
   "register": "part_material_groups",
-  "register_version": 1,
+  "register_version": 2,
   "about": "Material group for each part name used in claim_items, transcribed from the manual's Annexure E, which restates Surveyor Guidelines S1. The group decides the Schedule A depreciation rate (S1, manual 4.3), and bulletins from March to November 2026 report spoilers recorded under the wrong group. Metadata only: no document text.",
   "sources": [
     {"source_id": "16_Motor_Claims_Manual_2026.pdf", "relpath": "16_Motor_Claims_Manual_2026.pdf",
@@ -11,8 +11,8 @@
      "locator": "S1", "use": "the governing guideline; every Annexure E row agrees with its groups", "effective_from": "2026-08-01"}
   ],
   "date_basis": "survey_date",
-  "valid_from": "2026-08-01",
-  "valid_from_basis": "S1 is guideline version 5, issued 1 August 2026. Earlier versions are not in the data room, so a claim first surveyed before that date is not checked against it and fails closed.",
+  "valid_from": "2026-04-01",
+  "valid_from_basis": "Annexure E is part of manual LS-MCM-2026 v1.2, effective 1 April 2026; no endorsement in Annexure C amends it, and S1 (guideline v5, 1 August 2026) agrees row for row. A claim first surveyed before 1 April 2026 fails closed. A recorded group that differs from the register fails closed whatever the date.",
   "groups": {
     "Front bumper": "plastic",
     "Rear bumper": "plastic",

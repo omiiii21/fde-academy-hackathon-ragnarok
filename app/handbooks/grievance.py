@@ -12,9 +12,10 @@ from handbooks.base import (
 from routeplan import RoutePlan
 
 SPEC = HandbookSpec(
-    id="grievance", version="1.0.0", intents=("grievance",),
+    id="grievance", version="1.1.0", intents=("grievance",),
     allowed_roles=("customer", "claims_executive", "claims_manager"), budget_s=3.0,
-    summary="Own grievance status from rows; acknowledgement, resolution and escalation timelines from clauses.",
+    summary="Own grievance status from rows; acknowledgement, resolution and escalation timelines from clauses; "
+            "no legal advice (R4), only the grievance route.",
 )
 # topic -> (clause, pattern for the value, lead)
 TIMELINES = {
@@ -32,6 +33,8 @@ class GrievanceHandbook:
     spec = SPEC
 
     def run(self, ctx: WorkerContext, plan: RoutePlan) -> WorkerResult:
+        if plan.topic == "legal_advice":
+            return self._legal_advice(ctx)
         if plan.topic in TIMELINES:
             locator, pattern, lead = TIMELINES[plan.topic]
             try:
@@ -66,3 +69,29 @@ class GrievanceHandbook:
         raised = parse_day(row.get("raised_on"))
         answer = f"Grievance {ids[0]}{f', raised on {long_date(raised)},' if raised else ''} is {status}."
         return WorkerResult("answered", answer, status, db_tables=["grievances"], reason="grievance_status")
+
+    @staticmethod
+    def _legal_advice(ctx: WorkerContext) -> WorkerResult:
+        """R4: the desk doesn't advise on legal action; it shares the policy and the grievance route."""
+        try:
+            chunks = [ctx.clause("grievance_policy", f"clause R{n}") for n in (4, 1, 2, 3)]
+        except EvidenceUnavailable as err:
+            return not_found(err)
+        texts = [" ".join(c.text.split()) for c in chunks]
+        if "does not advise customers on legal action" not in texts[0]:
+            return not_found("unreadable", "I found clause R4 but couldn't read it reliably.")
+        timeline = {}
+        for key, (locator, pattern, _lead) in TIMELINES.items():
+            text = texts[1 + ("clause R1", "clause R2", "clause R3").index(locator)]
+            m = re.search(pattern, text)
+            if not m:
+                return not_found("unreadable", "I found the grievance clauses but couldn't read the timelines reliably.")
+            timeline[key] = m.group(1)
+        answer = ("I can't advise on whether to take legal action: under LaneSure's Grievance Redressal Policy "
+                  "(clause R4) the claims desk doesn't advise on legal action. What I can share is the grievance "
+                  "route: you can raise a grievance by email, through the helpline or at any branch (R1). LaneSure "
+                  f"acknowledges it within {timeline['grievance_acknowledgement']} and resolves it within "
+                  f"{timeline['grievance_resolution']} (R2). If you're not satisfied, it is escalated to the Grievance "
+                  f"Officer, who responds within {timeline['grievance_escalation']} (R3).")
+        return WorkerResult("answered", answer, "no legal advice", [c.citation for c in chunks],
+                            requires_document=True, reason="legal_advice")

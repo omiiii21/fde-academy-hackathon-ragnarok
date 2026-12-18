@@ -191,6 +191,17 @@ class ScopedReader:
         self._record("customer_contact", f"customers:{customer_id}")
         return project("customers", row, self.caller.role, own_record=own)
 
+    def fraud_flag_for_gate(self, claim_no: str) -> bool | None:
+        """Whether a visible claim carries a fraud flag, for fail-closed payout checks only. Workers never put the
+        value in an answer: for anyone but a manager they use the SOP 7 wording, 'under review by a manager'.
+        None when the claim isn't visible to this caller or the flag isn't recorded."""
+        if not self._can_see_claim(claim_no):
+            return None
+        row = self.db.fetch_one("claim_fraud_flag", claim_no=claim_no)
+        if row is None or row["fraud_flag"] is None:
+            return None
+        return bool(row["fraud_flag"])
+
     # Grants: keys only, no content, so they are not recorded as cited reads.
     def own_claim_nos(self) -> list[str]:
         if not self.caller.is_customer:

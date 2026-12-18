@@ -58,6 +58,8 @@ QUERIES: dict[str, str] = {
         "WHERE grievance_id = :grievance_id AND raised_on <= :as_of"
     ),
     "customer_contact": "SELECT customer_id, phone, email FROM customers WHERE customer_id = :customer_id",
+    # Fail-closed gate input only: never projected into an answer (auth.ScopedReader.fraud_flag_for_gate).
+    "claim_fraud_flag": "SELECT fraud_flag FROM claims WHERE claim_no = :claim_no",
 }
 
 # Tables each query reads, for citation checks ("database: <tables>").

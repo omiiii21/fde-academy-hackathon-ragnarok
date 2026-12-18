@@ -14,11 +14,14 @@ import re
 import time
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
 from auth import Caller, ScopedReader
 from evidence import EvidenceChunk, EvidenceLedger, EvidenceStore, EvidenceUnavailable, select_clause
 from routeplan import RoutePlan
+
+if TYPE_CHECKING:
+    from payout_gate import PayoutAuthority
 
 Outcome = Literal["answered", "refused", "not_found", "needs_clarification", "unsupported"]
 
@@ -77,6 +80,7 @@ class WorkerContext:
     ledger: EvidenceLedger
     as_of: date
     deadline: float  # time.monotonic() value
+    payout_authority: "PayoutAuthority | None" = None  # scoped payout gate (payout_gate.py); None = not loaded
 
     def check_deadline(self) -> None:
         if time.monotonic() > self.deadline:

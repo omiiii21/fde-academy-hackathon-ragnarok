@@ -45,7 +45,7 @@
             <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
           </button>
           <button type="button" class="btn btn-ghost" data-action="open-login">Log in</button>
-          <button type="button" class="btn btn-cta" data-action="open-login">Claims Portal</button>
+          <button type="button" class="btn btn-cta" data-action="open-register">Create Account</button>
         </div>
       </div>
     </header>
@@ -480,55 +480,193 @@
 
       <main class="login-main" aria-labelledby="login-heading">
         <div class="login-card">
-          <h2 id="login-heading">Identify your account</h2>
-          <p class="login-card-sub">Enter your registered Customer ID, Staff ID, or email address.</p>
-
-          <div class="role-segment" role="group" aria-label="Account type helper">
-            <button type="button" id="seg-customer" aria-pressed="true">Policyholder</button>
-            <button type="button" id="seg-staff" aria-pressed="false">Claims Desk Staff</button>
+          <div class="auth-mode-tabs" role="tablist" aria-label="Authentication mode">
+            <button type="button" id="tab-signin" role="tab" aria-selected="true" aria-controls="panel-signin">Sign in</button>
+            <button type="button" id="tab-register" role="tab" aria-selected="false" aria-controls="panel-register">Create account</button>
           </div>
 
-          <form id="login-form" novalidate>
-            <div class="form-field">
-              <label for="login-identifier" id="login-id-label">Customer ID or Registered Email</label>
-              <span id="login-id-hint" class="field-hint">Enter your Policyholder ID (<code>CU-…</code>) or email address</span>
-              <input
-                type="text"
-                id="login-identifier"
-                name="username"
-                autocomplete="username"
-                spellcheck="false"
-                autocorrect="off"
-                autocapitalize="off"
-                enterkeyhint="go"
-                required
-                minlength="2"
-                maxlength="120"
-                aria-describedby="login-id-hint"
-                data-error="login-id-error"
-                placeholder="CU-10001 or name@example.com"
-              >
-              <div id="login-id-error" class="error-msg">
-                <span role="img" aria-label="Error">!</span> Please enter a valid Customer ID (CU-…), Staff ID (ST-…), or email.
+          <div id="panel-signin" role="tabpanel" aria-labelledby="tab-signin">
+            <h2 id="login-heading">Identify your account</h2>
+            <p class="login-card-sub">Sign in with your Customer ID, Staff ID, or registered email.</p>
+
+            <div class="role-segment" role="group" aria-label="Account type helper">
+              <button type="button" id="seg-customer" aria-pressed="true">Policyholder</button>
+              <button type="button" id="seg-staff" aria-pressed="false">Claims Desk Staff</button>
+            </div>
+
+            <form id="login-form" novalidate>
+              <div class="form-field">
+                <label for="login-identifier" id="login-id-label">Customer ID or Registered Email</label>
+                <span id="login-id-hint" class="field-hint">Enter your Policyholder ID (<code>CU-…</code>) or email address</span>
+                <input
+                  type="text"
+                  id="login-identifier"
+                  name="username"
+                  autocomplete="username"
+                  spellcheck="false"
+                  autocorrect="off"
+                  autocapitalize="off"
+                  enterkeyhint="next"
+                  required
+                  minlength="2"
+                  maxlength="120"
+                  aria-describedby="login-id-hint"
+                  data-error="login-id-error"
+                  placeholder="CU-12288 or name@example.com"
+                >
+                <div id="login-id-error" class="error-msg">
+                  <span role="img" aria-label="Error">!</span> Please enter a valid Customer ID (CU-…), Staff ID (ST-…), or email.
+                </div>
               </div>
-            </div>
 
-            <div id="login-server-error" class="alert-banner" role="alert" hidden></div>
+              <div class="form-field">
+                <label for="login-password">Password <span class="label-opt">(required for self-registered accounts)</span></label>
+                <div class="pw-wrap">
+                  <input
+                    type="password"
+                    id="login-password"
+                    name="password"
+                    autocomplete="current-password"
+                    enterkeyhint="go"
+                    maxlength="128"
+                    placeholder="Leave blank for seeded demo IDs"
+                  >
+                  <button type="button" class="pw-toggle" data-pw-target="login-password" aria-pressed="false" aria-label="Show password">Show</button>
+                </div>
+              </div>
 
-            <button type="submit" id="login-submit" class="btn btn-cta btn-lg btn-full">
-              Continue to Portal
-            </button>
-          </form>
+              <div id="login-server-error" class="alert-banner" role="alert" hidden></div>
 
-          <details class="demo-drawer" open>
-            <summary>
-              <span>Quick sign-in with verified sample accounts</span>
-              <span aria-hidden="true">▾</span>
-            </summary>
-            <div id="demo-account-list" class="demo-accounts" aria-label="Verified sample accounts">
-              <p class="muted-sm">Loading accounts…</p>
-            </div>
-          </details>
+              <button type="submit" id="login-submit" class="btn btn-cta btn-lg btn-full">
+                Sign in to Portal
+              </button>
+            </form>
+
+            <details class="demo-drawer" open>
+              <summary>
+                <span>Quick sign-in with verified sample accounts</span>
+                <span aria-hidden="true">▾</span>
+              </summary>
+              <div id="demo-account-list" class="demo-accounts" aria-label="Verified sample accounts">
+                <p class="muted-sm">Loading accounts…</p>
+              </div>
+            </details>
+          </div>
+
+          <div id="panel-register" role="tabpanel" aria-labelledby="tab-register" hidden>
+            <h2 id="register-heading">Create your policyholder account</h2>
+            <p class="login-card-sub">Register to add vehicles, file claim intakes, and test the live Claims Assistant.</p>
+
+            <form id="register-form" novalidate>
+              <div class="form-field">
+                <label for="reg-name">Full name</label>
+                <input
+                  type="text"
+                  id="reg-name"
+                  name="full-name"
+                  autocomplete="name"
+                  enterkeyhint="next"
+                  required
+                  minlength="2"
+                  maxlength="80"
+                  data-error="reg-name-error"
+                  placeholder="Priya Deshmukh"
+                >
+                <div id="reg-name-error" class="error-msg">
+                  <span role="img" aria-label="Error">!</span> Please enter your full name (at least 2 characters).
+                </div>
+              </div>
+
+              <div class="form-field">
+                <label for="reg-email">Email address</label>
+                <input
+                  type="email"
+                  id="reg-email"
+                  name="email"
+                  autocomplete="username"
+                  spellcheck="false"
+                  enterkeyhint="next"
+                  required
+                  maxlength="120"
+                  data-error="reg-email-error"
+                  placeholder="you@example.com"
+                >
+                <div id="reg-email-error" class="error-msg">
+                  <span role="img" aria-label="Error">!</span> Please enter a valid email address.
+                </div>
+              </div>
+
+              <div class="form-field">
+                <label for="reg-password">Password</label>
+                <span id="reg-pw-hint" class="field-hint">At least 8 characters · stored with salted scrypt hashing</span>
+                <div class="pw-wrap">
+                  <input
+                    type="password"
+                    id="reg-password"
+                    name="new-password"
+                    autocomplete="new-password"
+                    enterkeyhint="next"
+                    required
+                    minlength="8"
+                    maxlength="128"
+                    aria-describedby="reg-pw-hint"
+                    data-error="reg-pw-error"
+                    placeholder="Minimum 8 characters"
+                  >
+                  <button type="button" class="pw-toggle" data-pw-target="reg-password" aria-pressed="false" aria-label="Show password">Show</button>
+                </div>
+                <div id="reg-pw-error" class="error-msg">
+                  <span role="img" aria-label="Error">!</span> Password must be at least 8 characters.
+                </div>
+              </div>
+
+              <div class="form-row-2">
+                <div class="form-field">
+                  <label for="reg-city">City</label>
+                  <select id="reg-city" name="city" autocomplete="address-level2">
+                    <option value="Pune" selected>Pune</option>
+                    <option value="Mumbai">Mumbai</option>
+                    <option value="Bengaluru">Bengaluru</option>
+                    <option value="Delhi">Delhi</option>
+                    <option value="Hyderabad">Hyderabad</option>
+                    <option value="Chennai">Chennai</option>
+                    <option value="Kolhapur">Kolhapur</option>
+                    <option value="Satara">Satara</option>
+                    <option value="Nashik">Nashik</option>
+                    <option value="Mysuru">Mysuru</option>
+                    <option value="Coimbatore">Coimbatore</option>
+                    <option value="Goa">Goa</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label for="reg-phone">Phone <span class="label-opt">(optional)</span></label>
+                  <input
+                    type="tel"
+                    id="reg-phone"
+                    name="tel"
+                    autocomplete="tel"
+                    enterkeyhint="done"
+                    maxlength="24"
+                    placeholder="+91 98200 12345"
+                  >
+                </div>
+              </div>
+
+              <label class="prefill-option" for="reg-prefill">
+                <input type="checkbox" id="reg-prefill" name="prefill_demo" checked>
+                <span>
+                  <strong>Prefill with a real LaneSure starter portfolio</strong>
+                  <span>Recommended — links verified policies &amp; claims so you can ask the RAG Claims Assistant immediately, plus add your own cars &amp; claims.</span>
+                </span>
+              </label>
+
+              <div id="register-server-error" class="alert-banner" role="alert" hidden></div>
+
+              <button type="submit" id="register-submit" class="btn btn-cta btn-lg btn-full">
+                Create account
+              </button>
+            </form>
+          </div>
 
           <div class="login-back-row">
             <button type="button" class="text-link" data-action="go-landing">← Back to LaneSure home</button>
@@ -644,6 +782,7 @@
           <div class="chat-voice-row">
             <button type="button" id="chat-talk-btn" class="btn btn-brand btn-xs" disabled>Hold to talk</button>
             <button type="button" id="chat-stop-btn" class="btn btn-outline btn-xs">Stop</button>
+            <button type="button" id="chat-install-voice-btn" class="btn btn-cta btn-xs" hidden>Install speech pack</button>
             <span id="chat-voice-badge" class="voice-badge">Text only</span>
           </div>
           <p id="chat-voice-detail" class="chat-voice-note"></p>
@@ -713,6 +852,165 @@
         <button type="submit" value="close" class="btn btn-outline">Close</button>
       </form>
     </div>
+  </dialog>
+
+  <!-- Native Add Vehicle <dialog> -->
+  <dialog id="vehicle-dialog" class="claim-dialog modal-compact" closedby="any" aria-labelledby="vehicle-dialog-title">
+    <div class="dialog-head">
+      <div>
+        <span class="eyebrow-brand" style="margin-bottom: 2px;">Self-Service Onboarding · Wording v5</span>
+        <h1 id="vehicle-dialog-title" class="dialog-title">Add a Private Car</h1>
+      </div>
+      <form method="dialog">
+        <button type="submit" value="close" class="btn btn-ghost btn-icon-only" aria-label="Close add vehicle dialog">✕</button>
+      </form>
+    </div>
+    <form id="vehicle-form" class="dialog-body" novalidate>
+      <div class="form-row-2">
+        <div class="form-field">
+          <label for="veh-make">Make</label>
+          <input type="text" id="veh-make" name="make" required minlength="2" maxlength="40" placeholder="Hyundai">
+        </div>
+        <div class="form-field">
+          <label for="veh-model">Model</label>
+          <input type="text" id="veh-model" name="model" required minlength="1" maxlength="50" placeholder="Creta SX">
+        </div>
+      </div>
+
+      <div class="form-row-2">
+        <div class="form-field">
+          <label for="veh-reg-no">Registration Number</label>
+          <input type="text" id="veh-reg-no" name="registration_no" required minlength="4" maxlength="20" autocapitalize="characters" spellcheck="false" placeholder="MH12AB1234">
+        </div>
+        <div class="form-field">
+          <label for="veh-reg-date">First Registration Date</label>
+          <input type="date" id="veh-reg-date" name="registration_date" required min="1995-01-01" max="2026-12-18" value="2024-06-15">
+        </div>
+      </div>
+
+      <div class="form-row-3">
+        <div class="form-field">
+          <label for="veh-cc">Engine (cc)</label>
+          <input type="number" id="veh-cc" name="engine_cc" required min="600" max="6000" step="1" value="1497">
+        </div>
+        <div class="form-field">
+          <label for="veh-idv">Insured Value (IDV ₹)</label>
+          <input type="number" id="veh-idv" name="idv" required min="50000" max="50000000" step="5000" value="850000">
+        </div>
+        <div class="form-field">
+          <label for="veh-deductible">Voluntary Deductible</label>
+          <select id="veh-deductible" name="voluntary_deductible">
+            <option value="0" selected>₹0</option>
+            <option value="2500">₹2,500</option>
+            <option value="5000">₹5,000</option>
+            <option value="7500">₹7,500</option>
+            <option value="15000">₹15,000</option>
+          </select>
+        </div>
+      </div>
+
+      <fieldset class="addon-fieldset">
+        <legend>Optional Add-on Covers (03_Addon_Covers_Wording.pdf)</legend>
+        <div class="addon-check-grid">
+          <label class="addon-check"><input type="checkbox" name="addons" value="ZD" checked> <span><strong>ZD</strong> · Nil Depreciation</span></label>
+          <label class="addon-check"><input type="checkbox" name="addons" value="CON"> <span><strong>CON</strong> · Consumables (₹5k cap v5)</span></label>
+          <label class="addon-check"><input type="checkbox" name="addons" value="EP"> <span><strong>EP</strong> · Engine Protect</span></label>
+        </div>
+      </fieldset>
+
+      <p class="modal-rule-note">Policy commences on <strong>2026-12-18</strong> under <strong>Wording v5</strong> (48-hour intimation; ₹5,000 consumables cap if CON selected). Stored in the separate portal store so the benchmark database stays read-only.</p>
+      <div id="vehicle-server-error" class="alert-banner" role="alert" hidden></div>
+
+      <div class="dialog-foot modal-inline-foot">
+        <button type="button" class="btn btn-outline" data-close-dialog="vehicle-dialog">Cancel</button>
+        <button type="submit" id="vehicle-submit" class="btn btn-cta">Save Vehicle &amp; Policy</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Native Raise a Claim Intake <dialog> -->
+  <dialog id="raise-claim-dialog" class="claim-dialog modal-compact" closedby="any" aria-labelledby="raise-claim-title">
+    <div class="dialog-head">
+      <div>
+        <span class="eyebrow-brand" style="margin-bottom: 2px;">Self-Service Claim Intimation</span>
+        <h1 id="raise-claim-title" class="dialog-title">Raise a Motor Claim</h1>
+      </div>
+      <form method="dialog">
+        <button type="submit" value="close" class="btn btn-ghost btn-icon-only" aria-label="Close raise claim dialog">✕</button>
+      </form>
+    </div>
+    <form id="raise-claim-form" class="dialog-body" novalidate>
+      <div class="form-field">
+        <label for="clm-policy">Covered Vehicle / Policy</label>
+        <select id="clm-policy" name="policy_no" required></select>
+      </div>
+
+      <div class="form-row-2">
+        <div class="form-field">
+          <label for="clm-loss-date">Date of Loss</label>
+          <input type="date" id="clm-loss-date" name="loss_date" required min="2026-01-01" max="2026-12-18" value="2026-12-18">
+        </div>
+        <div class="form-field">
+          <label for="clm-cause">Cause of Loss</label>
+          <select id="clm-cause" name="cause" required>
+            <option value="collision" selected>Collision / Accident</option>
+            <option value="flood_body">Flood — Body / Cabin Damage</option>
+            <option value="flood_engine">Flood — Engine / Water Ingress</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="form-row-2">
+        <div class="form-field">
+          <label for="clm-city">Loss City</label>
+          <select id="clm-city" name="loss_city" required>
+            <option value="Pune" selected>Pune</option>
+            <option value="Mumbai">Mumbai</option>
+            <option value="Bengaluru">Bengaluru</option>
+            <option value="Delhi">Delhi</option>
+            <option value="Hyderabad">Hyderabad</option>
+            <option value="Chennai">Chennai</option>
+            <option value="Kolhapur">Kolhapur</option>
+            <option value="Satara">Satara</option>
+            <option value="Nashik">Nashik</option>
+            <option value="Mysuru">Mysuru</option>
+            <option value="Coimbatore">Coimbatore</option>
+            <option value="Goa">Goa</option>
+          </select>
+        </div>
+        <div class="form-field">
+          <label for="clm-mode">Settlement Mode</label>
+          <select id="clm-mode" name="mode" required>
+            <option value="cashless" selected>Cashless Workshop</option>
+            <option value="reimbursement">Reimbursement</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="form-row-2">
+        <div class="form-field">
+          <label for="clm-garage">Preferred Garage <span class="label-opt">(from 120 registry)</span></label>
+          <select id="clm-garage" name="garage_id"></select>
+        </div>
+        <div class="form-field">
+          <label for="clm-estimate">Estimated Repair Cost (₹)</label>
+          <input type="number" id="clm-estimate" name="estimate_amount" required min="500" max="50000000" step="500" value="32000">
+        </div>
+      </div>
+
+      <div class="form-field">
+        <label for="clm-summary">Incident Summary <span class="label-opt">(optional)</span></label>
+        <textarea id="clm-summary" name="incident_summary" rows="2" maxlength="500" placeholder="Briefly describe damaged panels or circumstances (e.g., front bumper &amp; headlamp impact at traffic signal)…"></textarea>
+      </div>
+
+      <p id="clm-rule-preview" class="modal-rule-note"></p>
+      <div id="raise-claim-error" class="alert-banner" role="alert" hidden></div>
+
+      <div class="dialog-foot modal-inline-foot">
+        <button type="button" class="btn btn-outline" data-close-dialog="raise-claim-dialog">Cancel</button>
+        <button type="submit" id="raise-claim-submit" class="btn btn-cta">Submit Claim Intake</button>
+      </div>
+    </form>
   </dialog>
 
   <div id="a11y-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>

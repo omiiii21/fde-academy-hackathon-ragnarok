@@ -12,6 +12,8 @@ venv/
 *.log
 .DS_Store
 answers.jsonl
+.local/
+portal_state.db*
 
 # Additional local secret variants
 .env.*

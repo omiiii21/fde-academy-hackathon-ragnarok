@@ -852,9 +852,134 @@ code, kbd { font-family: var(--mono); }
   place-items: center;
   padding: 36px 24px;
 }
-.login-card { width: 100%; max-width: 420px; }
-.login-card h2 { margin: 0 0 6px; font-size: 1.55rem; font-weight: 800; letter-spacing: -0.028em; }
-.login-card-sub { margin: 0 0 22px; font-size: 0.9rem; color: var(--ink-2); }
+.login-card { width: 100%; max-width: 448px; }
+.login-card h2 { margin: 0 0 6px; font-size: 1.5rem; font-weight: 800; letter-spacing: -0.028em; }
+.login-card-sub { margin: 0 0 18px; font-size: 0.88rem; color: var(--ink-2); }
+
+.auth-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 20px;
+}
+.auth-mode-tabs button {
+  padding: 10px 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.auth-mode-tabs button:hover { color: var(--ink); }
+.auth-mode-tabs button[aria-selected="true"] { color: var(--brand); border-bottom-color: var(--brand); }
+
+.label-opt { font-weight: 400; color: var(--ink-3); font-size: 0.78rem; }
+.pw-wrap { position: relative; display: flex; align-items: center; }
+.pw-wrap input { padding-right: 64px; }
+.pw-toggle {
+  position: absolute;
+  right: 8px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--brand);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pw-toggle:hover { background: var(--brand-soft); }
+
+.form-field select,
+.form-field textarea {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.9rem;
+}
+.form-field select { min-height: 44px; }
+.form-field select:focus,
+.form-field textarea:focus {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 14%, transparent);
+}
+.form-row-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.form-row-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.form-row-2 .form-field, .form-row-3 .form-field { margin-bottom: 14px; }
+
+.prefill-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 13px;
+  margin-bottom: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-subtle);
+  cursor: pointer;
+}
+.prefill-option input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  accent-color: var(--brand);
+  flex: none;
+}
+.prefill-option span { display: grid; gap: 3px; font-size: 0.78rem; color: var(--ink-2); line-height: 1.45; }
+.prefill-option strong { font-size: 0.83rem; color: var(--ink); }
+
+.modal-compact { width: min(620px, calc(100vw - 24px)); }
+.modal-inline-foot { margin: 4px -22px -20px; }
+.addon-fieldset {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-subtle);
+}
+.addon-fieldset legend { padding: 0 6px; font-size: 0.76rem; font-weight: 700; color: var(--ink-2); }
+.addon-check-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
+.addon-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.8rem;
+  color: var(--ink);
+  cursor: pointer;
+}
+.addon-check input { accent-color: var(--brand); }
+.modal-rule-note {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--ink-2);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+.portal-source-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: var(--r-xs);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 0.69rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.action-bar-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+@media (max-width: 600px) {
+  .form-row-2, .form-row-3 { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
 
 .role-segment {
   display: grid;

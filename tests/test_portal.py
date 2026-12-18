@@ -8,12 +8,20 @@ import pytest
 from fastapi.testclient import TestClient
 
 from planner import RulesPlanner
+from portal_store import PortalStore
 from service import create_app
 
 
 @pytest.fixture()
-def client(service):
-    return TestClient(create_app(lambda: service))
+def portal_store(tmp_path):
+    store = PortalStore(tmp_path / "portal_state_test.db")
+    yield store
+    store.close()
+
+
+@pytest.fixture()
+def client(service, portal_store):
+    return TestClient(create_app(lambda: service, portal_store=portal_store))
 
 
 def test_landing_and_public_overview(client):
@@ -175,3 +183,153 @@ def test_explicit_wording_version_not_overridden_by_conversation_memory():
     )
     assert plan.scope.wording_version == "v4"
     assert plan.scope.claim_nos == ()
+
+
+def test_register_prefilled_account_password_auth_and_live_rag(service, portal_store):
+    app = create_app(lambda: service, portal_store=portal_store)
+    c1 = TestClient(app)
+
+    # Create prefilled account
+    reg = c1.post("/api/portal/register", json={
+        "full_name": "Priya Deshmukh",
+        "email": "priya.deshmukh@example.com",
+        "password": "StrongPassword123",
+        "phone": "+91 98200 77889",
+        "city": "Pune",
+        "prefill_demo": True,
+    })
+    assert reg.status_code == 201, reg.text
+    user = reg.json()["user"]
+    assert user["id"].startswith("PA-")
+    assert user["role"] == "customer"
+    assert user["account_type"] == "portal_registered"
+    assert user["linked_customer_id"] is not None
+
+    # Duplicate email and corporate staff email spoofing rejected
+    dup = c1.post("/api/portal/register", json={
+        "full_name": "Priya Clone",
+        "email": "PRIYA.DESHMUKH@example.com",
+        "password": "AnotherPassword123",
+        "city": "Pune",
+    })
+    assert dup.status_code == 409
+
+    # Dashboard has linked real policies & claims so RAG works immediately
+    dash = c1.get("/api/portal/dashboard").json()
+    assert len(dash["policies"]) >= 1
+    assert len(dash["claims"]) >= 1
+    assert len(dash["garages"]) >= 1
+
+    # RAG ask works live under linked starter portfolio
+    ask_res = c1.post("/api/portal/ask", json={
+        "question": "How long does LaneSure take to resolve a grievance?",
+    })
+    assert ask_res.status_code == 200
+    assert ask_res.json()["refused"] is False and len(ask_res.json()["sources"]) > 0
+
+    # Password is strictly required on re-login
+    c2 = TestClient(app)
+    no_pw = c2.post("/api/portal/login", json={"identifier": "priya.deshmukh@example.com"})
+    assert no_pw.status_code == 401
+    bad_pw = c2.post("/api/portal/login", json={"identifier": "priya.deshmukh@example.com", "password": "wrong-password"})
+    assert bad_pw.status_code == 401
+    ok_pw = c2.post("/api/portal/login", json={"identifier": "priya.deshmukh@example.com", "password": "StrongPassword123"})
+    assert ok_pw.status_code == 200
+    assert ok_pw.json()["user"]["id"] == user["id"]
+
+
+def test_self_service_vehicle_claim_intake_isolation_and_executive_masking(service, portal_store):
+    app = create_app(lambda: service, portal_store=portal_store)
+
+    # Fresh empty account (prefill_demo=False)
+    owner = TestClient(app)
+    r = owner.post("/api/portal/register", json={
+        "full_name": "Arjun Kulkarni",
+        "email": "arjun.kulkarni@example.com",
+        "password": "MyVehiclePass99",
+        "phone": "+91 98200 54321",
+        "city": "Pune",
+        "prefill_demo": False,
+    })
+    assert r.status_code == 201
+    assert r.json()["user"]["linked_customer_id"] is None
+
+    # Empty account cannot peek at seeded customer's claim via /ask
+    peek = owner.post("/api/portal/ask", json={"question": "What is the status of claim CL-26-9999901?"})
+    assert peek.status_code == 200 and peek.json()["refused"] is True
+
+    # Add a vehicle (governed by Wording v5 as of 2026-12-18)
+    v_res = owner.post("/api/portal/vehicles", json={
+        "make": "Hyundai",
+        "model": "Creta SX",
+        "registration_no": "MH12AB4321",
+        "engine_cc": 1497,
+        "registration_date": "2024-05-10",
+        "idv": 950000,
+        "voluntary_deductible": 2500,
+        "addons": ["ZD", "CON"],
+    })
+    assert v_res.status_code == 201, v_res.text
+    veh = v_res.json()["vehicle"]
+    assert veh["policy_no"].startswith("LS-SELF-")
+    assert veh["wording_version"] == "v5"
+    assert veh["source"] == "portal_self_service"
+
+    # Raise a claim intake on the newly registered vehicle
+    c_res = owner.post("/api/portal/claims", json={
+        "policy_no": veh["policy_no"],
+        "loss_date": "2026-12-18",
+        "cause": "collision",
+        "loss_city": "Pune",
+        "mode": "cashless",
+        "garage_id": "",
+        "estimate_amount": 42000,
+        "incident_summary": "Front bumper scraped while parking.",
+    })
+    assert c_res.status_code == 201, c_res.text
+    intake = c_res.json()["claim"]
+    assert intake["claim_no"].startswith("IN-26-")
+    assert intake["status"] == "intimated"
+    assert "Photo assessment eligible" in c_res.json()["guidance"]["survey_rule"]
+
+    # Owner can view dossier
+    own_d = owner.get(f"/api/portal/claims/{intake['claim_no']}")
+    assert own_d.status_code == 200
+    assert own_d.json()["claim"]["incident_summary"] == "Front bumper scraped while parking."
+
+    # Another customer CANNOT view this intake dossier or file on owner's policy
+    other = TestClient(app)
+    other.post("/api/portal/login", json={"identifier": "CU-99901"})
+    assert other.get(f"/api/portal/claims/{intake['claim_no']}").status_code == 404
+    cross = other.post("/api/portal/claims", json={
+        "policy_no": veh["policy_no"],
+        "loss_date": "2026-12-18",
+        "cause": "collision",
+        "loss_city": "Pune",
+        "mode": "cashless",
+        "estimate_amount": 10000,
+    })
+    assert cross.status_code == 404
+
+    # Claims Executive sees intake in queue & dossier with last-4 PII masking and NO fraud_flag
+    exec_c = TestClient(app)
+    exec_c.post("/api/portal/login", json={"identifier": "ST-901"})
+    assert exec_c.post("/api/portal/vehicles", json={
+        "make": "Tata", "model": "Nexon", "registration_no": "MH12ZZ0001",
+        "engine_cc": 1199, "registration_date": "2024-01-01", "idv": 700000,
+    }).status_code == 403
+    edash = exec_c.get("/api/portal/dashboard").json()
+    found_exec = next(x for x in edash["claims"] if x["claim_no"] == intake["claim_no"])
+    assert "fraud_flag" not in found_exec
+    assert found_exec["customer_phone"].startswith("*") and found_exec["customer_phone"].endswith("4321")
+    assert found_exec["customer_email"].startswith("*")
+    edetail = exec_c.get(f"/api/portal/claims/{intake['claim_no']}").json()
+    assert "fraud_flag" not in edetail["claim"]
+    assert edetail["contact"]["phone"].startswith("*")
+
+    # Claims Manager sees unmasked contact details
+    mgr_c = TestClient(app)
+    mgr_c.post("/api/portal/login", json={"identifier": "ST-902"})
+    mdetail = mgr_c.get(f"/api/portal/claims/{intake['claim_no']}").json()
+    assert mdetail["contact"]["phone"] == "+91 98200 54321"
+    assert mdetail["contact"]["email"] == "arjun.kulkarni@example.com"

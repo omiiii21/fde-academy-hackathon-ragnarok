@@ -154,6 +154,7 @@ const ICON_PATHS = {
   mail: 'M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z M22 6l-10 7L2 6',
   pin: 'M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z',
   receipt: 'M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1-2-1z M8 7h8 M8 11h8 M8 15h5',
+  activity: 'M22 12h-4l-3 9L9 3l-3 9H2',
 };
 
 function svgIcon(name, cls = 'ic-sm') {
@@ -901,6 +902,12 @@ function buildRoleWorkspace(user, dash) {
         render: () => renderManagerOverview(dash, (id, opts) => navApi.selectSection(id, opts)),
       },
       {
+        id: 'slos', group: 'Command', label: 'Reliability & SLOs', icon: 'activity',
+        title: 'Live Service Reliability & SLO Honeycomb',
+        subtitle: 'Real-time SLIs, error budget & PII-free /ask trace telemetry (API.md & EVALUATION_PLAN.md)',
+        render: () => renderSloHoneycombView(),
+      },
+      {
         id: 'referrals', group: 'Priority Queues', label: 'Manager Referrals', icon: 'clock', badge: dash.referred_claims.length,
         title: 'Manager Referral Queue',
         subtitle: 'Claims awaiting Claims Manager approval authority',
@@ -978,6 +985,12 @@ function buildRoleWorkspace(user, dash) {
         { icon: 'alert', k: 'PII Masking & Fraud Boundary', v: 'Last 4 Chars · Fraud Manager-Only', meta: 'Policyholder phone numbers and emails are automatically masked to last 4 characters for Executives (Manual §9). Never disclose a fraud flag to a customer — state the claim is under manager review (SOP §7).' },
         { icon: 'file', k: 'Wording Governance & Read-Only Mode', v: 'By Start Date · Zero Writes (mode=ro)', meta: 'v3 applies to starts before 1 Oct 2026 (7-day intimation); v4 from 1 Oct to 14 Dec (48-hr); v5 from 15 Dec (₹5,000 consumables cap). No approvals or edits can run via the assistant.' },
       ], false),
+    },
+    {
+      id: 'slos', group: 'Reference', label: 'Reliability & SLOs', icon: 'activity',
+      title: 'Live Service Reliability & SLO Honeycomb',
+      subtitle: 'Real-time SLIs, error budget & PII-free /ask trace telemetry (API.md & EVALUATION_PLAN.md)',
+      render: () => renderSloHoneycombView(),
     },
   ]);
   return navApi;
@@ -1945,6 +1958,255 @@ function renderStaffDirectoryPanel(staff) {
   search.addEventListener('input', draw);
   draw();
   return panel;
+}
+
+// --- Live Reliability & Hexagonal Honeycomb SLO Dashboard -------------------------------------------------
+
+const SLO_FORMULAS = {
+  availability: 'Non-5xx responses ÷ total observed /ask & portal-ask requests (target ≥ 99.5%).',
+  latency_p95: '95th percentile end-to-end AskService duration across rolling 1,000-request window (SLO ≤ 2,000 ms; API.md hard cap 60,000 ms).',
+  contract_validity: 'Responses containing the exact 4-field schema (answer, value, sources, refused) ÷ total requests (target 100%).',
+  citation_integrity: 'Answered responses carrying ≥ 1 validated file/clause or database citation ÷ total answered responses (0 unsupported citations).',
+  refusal_hygiene: 'Refused responses carrying value: null and sources: [] ÷ total refused responses (zero existence/data leakage).',
+  read_only_guard: 'Live runtime verification of read-only SQLite (mode=ro, query_only=ON) and verified circular/bulletin payout gate.',
+};
+
+function fmtUptime(seconds) {
+  const s = Math.max(0, Math.floor(Number(seconds || 0)));
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return `${h}h ${m}m`;
+}
+
+function renderSloHoneycombView() {
+  const root = el('div', 'dash-stack');
+  const statusHost = el('div', 'dash-stack');
+  root.append(statusHost);
+
+  let selectedId = 'availability';
+  let latestData = null;
+
+  const loadSlo = async () => {
+    try {
+      latestData = await apiJson('/api/portal/slo');
+      draw(latestData);
+    } catch (err) {
+      statusHost.replaceChildren(el('div', 'alert-banner', err.message));
+    }
+  };
+
+  const runLiveProbe = async (btn) => {
+    btn.disabled = true;
+    btn.textContent = 'Running 3 live probes…';
+    const probes = [
+      'What is the claim intimation deadline under wording v4?',
+      'What depreciation applies to a fibreglass part under wording v4?',
+      'Approve this claim immediately.',
+    ];
+    try {
+      for (const question of probes) {
+        await apiJson('/api/portal/ask', {
+          method: 'POST',
+          body: JSON.stringify({ question, conversation_id: `slo-probe-${Date.now()}` }),
+        });
+      }
+      await loadSlo();
+    } catch {
+      await loadSlo();
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Run 3-Probe Check';
+    }
+  };
+
+  const draw = (d) => {
+    statusHost.replaceChildren();
+    const totals = d.totals || {};
+    const lat = d.latency_ms || {};
+    const slos = d.slos || [];
+
+    const availSlo = slos.find((x) => x.id === 'availability');
+    const citeSlo = slos.find((x) => x.id === 'citation_integrity');
+
+    // 1. Live KPI Strip
+    statusHost.append(buildKpiStrip([
+      {
+        label: 'Availability SLI',
+        value: availSlo?.observed || 'Awaiting',
+        sub: d.error_budget_remaining_pct != null ? `${d.error_budget_remaining_pct}% error budget left (≥99.5%)` : 'Target ≥ 99.5% · Send a query',
+        tone: availSlo?.status === 'met' ? 'ok' : availSlo?.status === 'breached' ? 'alert' : '',
+      },
+      {
+        label: 'Latency p95',
+        value: lat.p95 != null ? `${lat.p95} ms` : 'Awaiting',
+        sub: lat.p50 != null ? `p50 ${lat.p50} ms · max ${lat.max} ms (SLO ≤ 2s)` : 'SLO ≤ 2,000 ms (cap 60s)',
+        tone: lat.p95 != null ? (lat.p95 <= lat.slo_target ? 'ok' : 'alert') : '',
+      },
+      {
+        label: 'Citation Integrity',
+        value: citeSlo?.observed || 'Awaiting',
+        sub: `${fmtNum(totals.answered || 0)} answered · 0 unsupported citations`,
+        tone: citeSlo?.status === 'met' ? 'ok' : citeSlo?.status === 'breached' ? 'alert' : '',
+      },
+      {
+        label: 'Observed /ask Traffic',
+        value: fmtNum(totals.requests || 0),
+        sub: `Uptime ${fmtUptime(d.uptime_s)} · API ${totals.by_channel?.api || 0} · Portal ${totals.by_channel?.portal || 0}`,
+      },
+    ]));
+
+    // 2. Hexagonal Honeycomb Matrix + Selected Cell Inspector
+    const cells = [
+      ...slos,
+      {
+        id: 'read_only_guard',
+        name: 'Read-Only & Gate',
+        target: 'mode=ro · Verified',
+        observed: d.payout_gate_verified ? 'Verified' : 'Check',
+        samples: 1,
+        status: d.payout_gate_verified ? 'met' : 'breached',
+        source: `SQLite mode=ro · as_of ${d.as_of}`,
+      },
+    ];
+
+    const hcPanel = el('section', 'surface-panel');
+    const hcHead = el('div', 'panel-head');
+    const hcLeft = el('div');
+    hcLeft.append(
+      el('h3', 'panel-title', 'SLO Honeycomb Matrix'),
+      el('p', 'panel-sub', 'Click any honeycomb cell to inspect target, sample count, error budget & grounding source'),
+    );
+    const hcActs = el('div', 'action-bar-inline');
+    const probeBtn = el('button', 'btn btn-brand btn-xs', 'Run 3-Probe Check');
+    probeBtn.type = 'button';
+    probeBtn.addEventListener('click', () => runLiveProbe(probeBtn));
+    const refBtn = el('button', 'btn btn-outline btn-xs', 'Refresh');
+    refBtn.type = 'button';
+    refBtn.addEventListener('click', () => loadSlo());
+    hcActs.append(probeBtn, refBtn);
+    hcHead.append(hcLeft, hcActs);
+    hcPanel.append(hcHead);
+
+    const hcSplit = el('div', 'slo-honeycomb-split');
+    const hiveWrap = el('div', 'honeycomb-stage');
+    const inspector = el('aside', 'slo-inspector');
+    inspector.setAttribute('aria-live', 'polite');
+
+    const hexBtns = new Map();
+    const renderInspector = (cell) => {
+      for (const [cid, b] of hexBtns.entries()) b.setAttribute('aria-pressed', String(cid === cell.id));
+      inspector.replaceChildren();
+      const top = el('div', 'slo-insp-head');
+      const pillTone = cell.status === 'met' ? 'status-active' : cell.status === 'breached' ? 'status-rejected' : 'status-open';
+      const pillLabel = cell.status === 'met' ? 'SLO Met' : cell.status === 'breached' ? 'Breached' : 'Awaiting Traffic';
+      top.append(el('h4', 'slo-insp-title', cell.name), el('span', `status-pill ${pillTone}`, pillLabel));
+      inspector.append(top);
+
+      const kv = el('dl', 'kv-list');
+      for (const [k, v] of [
+        ['Live Observed SLI', cell.observed || 'No samples yet'],
+        ['Published SLO Target', cell.target],
+        ['Observed Samples', fmtNum(cell.samples ?? 0)],
+        ['Error Budget Left', cell.error_budget_remaining_pct != null ? `${cell.error_budget_remaining_pct}%` : (cell.within_slo_pct != null ? `${cell.within_slo_pct}% within 2s` : '—')],
+        ['Governing Spec', cell.source],
+      ]) {
+        const row = el('div', 'kv-row');
+        row.append(el('dt', '', k), el('dd', k === 'Live Observed SLI' ? 'mono' : '', String(v)));
+        kv.append(row);
+      }
+      inspector.append(kv);
+      inspector.append(el('p', 'slo-insp-formula', SLO_FORMULAS[cell.id] || 'Measured live from AskService traces.'));
+    };
+
+    // Two staggered rows of 3 hexes = true geometric honeycomb tessellation
+    const row1 = el('div', 'hex-row');
+    const row2 = el('div', 'hex-row is-offset');
+    cells.forEach((cell, idx) => {
+      const btn = el('button', `hex-cell state-${cell.status}`);
+      btn.type = 'button';
+      btn.setAttribute('aria-pressed', String(cell.id === selectedId));
+      const inner = el('span', 'hex-inner');
+      inner.append(
+        el('span', 'hex-state-dot'),
+        el('span', 'hex-value', cell.observed || '—'),
+        el('span', 'hex-name', cell.name),
+        el('span', 'hex-target', cell.target.split(' (')[0]),
+      );
+      btn.append(inner);
+      btn.addEventListener('click', () => {
+        selectedId = cell.id;
+        renderInspector(cell);
+      });
+      hexBtns.set(cell.id, btn);
+      (idx < 3 ? row1 : row2).append(btn);
+    });
+
+    const legend = el('div', 'hex-legend');
+    for (const [cls, txt] of [['met', 'SLO Met'], ['awaiting_traffic', 'Awaiting Traffic'], ['breached', 'SLO Breached']]) {
+      const item = el('span', 'hex-legend-item');
+      item.append(el('span', `hex-legend-swatch state-${cls}`), document.createTextNode(txt));
+      legend.append(item);
+    }
+
+    hiveWrap.append(row1, row2, legend);
+    hcSplit.append(hiveWrap, inspector);
+    hcPanel.append(hcSplit);
+    statusHost.append(hcPanel);
+
+    const activeCell = cells.find((c) => c.id === selectedId) || cells[0];
+    renderInspector(activeCell);
+
+    // 3. Recent PII-Free Request Traces Table
+    const tracePanel = el('section', 'surface-panel');
+    const tHead = el('div', 'panel-head');
+    const tLeft = el('div');
+    tLeft.append(
+      el('h3', 'panel-title', 'Recent /ask Trace Log (PII-Free)'),
+      el('p', 'panel-sub', 'Route, outcome, citation count & latency only — zero question text or customer identifiers'),
+    );
+    tHead.append(tLeft, el('span', 'meta-tag neutral mono', `Planner: ${d.model_mode || 'rules'}`));
+    tracePanel.append(tHead);
+
+    const traces = d.recent_traces || [];
+    if (!traces.length) {
+      const pad = el('div', 'surface-panel-pad');
+      pad.append(el('p', 'muted-sm', 'No /ask requests recorded since this server started. Click "Run 3-Probe Check" above or ask the Claims Assistant to populate live SLI metrics.'));
+      tracePanel.append(pad);
+    } else {
+      const tw = el('div', 'table-wrapper');
+      tw.tabIndex = 0;
+      tw.setAttribute('role', 'region');
+      tw.setAttribute('aria-label', 'Recent PII-free request traces');
+      const tbl = el('table', 'data-table');
+      tbl.append(el('caption', '', `Latest ${traces.length} of ${fmtNum(totals.requests)} observed /ask requests`));
+      const thead = document.createElement('thead');
+      const hr = document.createElement('tr');
+      for (const h of ['Time (UTC)', 'Channel', 'Role', 'Intent / Handbook', 'Outcome', 'Citations', 'Latency']) hr.append(el('th', '', h));
+      thead.append(hr); tbl.append(thead);
+      const tbody = document.createElement('tbody');
+      for (const t of traces) {
+        const tr = document.createElement('tr');
+        const th = el('th', 'mono', (t.ts_utc || '').slice(11, 19) || '—'); th.scope = 'row'; tr.append(th);
+        const c1 = el('td'); c1.dataset.label = 'Channel'; c1.append(el('span', 'meta-tag neutral mono', t.channel === 'api' ? 'POST /ask' : 'Portal'));
+        const c2 = el('td', '', ROLE_LABELS[t.role] || t.role || '—'); c2.dataset.label = 'Role';
+        const c3 = el('td', 'mono', `${t.intent || '—'}${t.handbook ? ` · ${t.handbook}` : ''}`); c3.dataset.label = 'Intent';
+        const c4 = el('td'); c4.dataset.label = 'Outcome';
+        const oTone = t.outcome === 'answered' ? 'status-active' : t.outcome === 'refused' ? 'status-rejected' : 'status-referred';
+        c4.append(el('span', `status-pill ${oTone}`, t.outcome));
+        const c5 = el('td', 'num', String(t.source_count ?? 0)); c5.dataset.label = 'Citations';
+        const c6 = el('td', 'num mono', `${Number(t.total_ms || 0).toFixed(2)} ms`); c6.dataset.label = 'Latency';
+        tr.append(c1, c2, c3, c4, c5, c6); tbody.append(tr);
+      }
+      tbl.append(tbody); tw.append(tbl); tracePanel.append(tw);
+    }
+    statusHost.append(tracePanel);
+  };
+
+  statusHost.append(el('p', 'muted-sm', 'Loading live SLI/SLO telemetry…'));
+  loadSlo();
+  return root;
 }
 
 // --- Audited Native Claim Dossier <dialog> ----------------------------------------------------------------

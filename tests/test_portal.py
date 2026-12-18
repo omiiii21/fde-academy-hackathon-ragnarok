@@ -333,3 +333,46 @@ def test_self_service_vehicle_claim_intake_isolation_and_executive_masking(servi
     mdetail = mgr_c.get(f"/api/portal/claims/{intake['claim_no']}").json()
     assert mdetail["contact"]["phone"] == "+91 98200 54321"
     assert mdetail["contact"]["email"] == "arjun.kulkarni@example.com"
+
+
+def test_healthz_and_live_slo_telemetry_rbac_and_zero_pii(service, portal_store):
+    app = create_app(lambda: service, portal_store=portal_store)
+    anon = TestClient(app)
+
+    # /healthz works unauthenticated for Railway healthcheck
+    hz = anon.get("/healthz")
+    assert hz.status_code == 200
+    hb = hz.json()
+    assert hb["status"] == "ok" and hb["read_only_db"] == "ok"
+
+    # /api/portal/slo requires staff role (401 unauth, 403 customer)
+    assert anon.get("/api/portal/slo").status_code == 401
+    cust = TestClient(app)
+    cust.post("/api/portal/login", json={"identifier": "CU-99901"})
+    assert cust.get("/api/portal/slo").status_code == 403
+
+    # Fire both /ask and /api/portal/ask requests and verify live SLIs & zero PII in traces
+    r1 = anon.post("/ask", json={
+        "question": "What is the claim intimation deadline under wording v4?",
+        "user": {"id": "ST-901", "role": "claims_executive"},
+    })
+    assert r1.status_code == 200 and set(r1.json()) == {"answer", "value", "sources", "refused"}
+    r2 = cust.post("/api/portal/ask", json={"question": "Please approve my claim CL-26-9999901 now."})
+    assert r2.status_code == 200 and r2.json()["refused"] is True
+
+    mgr = TestClient(app)
+    mgr.post("/api/portal/login", json={"identifier": "ST-902"})
+    slo = mgr.get("/api/portal/slo")
+    assert slo.status_code == 200
+    body = slo.json()
+    assert body["totals"]["requests"] >= 2
+    assert body["totals"]["by_channel"].get("api", 0) >= 1
+    assert body["totals"]["by_channel"].get("portal", 0) >= 1
+    by_id = {s["id"]: s for s in body["slos"]}
+    assert by_id["availability"]["status"] == "met"
+    assert by_id["contract_validity"]["status"] == "met"
+    assert by_id["citation_integrity"]["status"] == "met"
+    assert by_id["refusal_hygiene"]["status"] == "met"
+    # Traces must never contain question text or claim IDs
+    raw_traces = str(body["recent_traces"])
+    assert "CL-26-9999901" not in raw_traces and "Please approve" not in raw_traces

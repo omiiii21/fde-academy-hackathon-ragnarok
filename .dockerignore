@@ -3,5 +3,14 @@
 **/__pycache__
 venv
 .venv
+.local
+.pytest_cache
 screenshots
 hackathon
+videos
+Hackathon timelapse.mp4
+tests
+eval
+*.log
+.DS_Store
+portal_state.db*

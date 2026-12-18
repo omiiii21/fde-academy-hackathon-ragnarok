@@ -2,9 +2,12 @@
 manager-only fraud visibility, claim dossier protection, and session-bound /api/portal/ask."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
+from planner import RulesPlanner
 from service import create_app
 
 
@@ -22,9 +25,17 @@ def test_landing_and_public_overview(client):
     ov = client.get("/api/portal/overview")
     assert ov.status_code == 200
     body = ov.json()
-    assert body["company"] == "LaneSure General Insurance"
+    assert body["company"] == "LaneSure General Insurance Limited"
     assert body["stats"]["policies"] > 0
     assert body["stats"]["claims"] > 0
+    assert "referred_claims" in body["stats"]
+    assert "garage_cities" in body["stats"]
+    assert body["directory"]["corporate_office"] == "Corporate Office, Pune"
+    assert body["directory"]["claims_email"] == "claims.desk@lanesure.example"
+    assert "8 AM" in body["directory"]["helpline_hours"]
+    assert body["directory"]["grievance_ack"] == "2 working days"
+    assert body["directory"]["grievance_resolve"] == "14 days"
+    assert body["directory"]["grievance_escalation"] == "10 days"
 
     demos = client.get("/api/portal/demo-accounts")
     assert demos.status_code == 200
@@ -133,3 +144,34 @@ def test_claims_manager_full_access_and_logout(client):
     # Logout clears session
     assert client.post("/api/portal/logout").status_code == 200
     assert client.get("/api/portal/me").status_code == 401
+
+
+def test_portal_contains_no_fabricated_contact_or_sla_copy():
+    portal_dir = Path(__file__).resolve().parent.parent / "app" / "static" / "portal"
+    forbidden = (
+        "1800-266",
+        "Bellandur",
+        "Bengaluru 560103",
+        "claims@lanesure.in",
+        "staff@lanesure.in",
+        "3-Day",
+        "3-day",
+        "15-Day",
+        "15-day",
+        "24×7",
+        "Insurance Ltd.",
+    )
+    for asset in portal_dir.rglob("*"):
+        if asset.is_file() and asset.suffix in (".html", ".mjs", ".css"):
+            text = asset.read_text(encoding="utf-8")
+            for bad in forbidden:
+                assert bad not in text, f"Found ungrounded copy {bad!r} in {asset.name}"
+
+
+def test_explicit_wording_version_not_overridden_by_conversation_memory():
+    plan = RulesPlanner().plan(
+        "What is the claim intimation deadline under wording v4?",
+        {"claim_nos": ("CL-26-9999901",)},
+    )
+    assert plan.scope.wording_version == "v4"
+    assert plan.scope.claim_nos == ()

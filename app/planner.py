@@ -85,11 +85,11 @@ _VERSION = re.compile(r"\b(?:wording\s+)?(?:version|v)\s?([345])\b", re.I)
 
 def extract_scope(question: str, known_refs: dict[str, tuple[str, ...]] | None = None) -> Scope:
     found = {field: tuple(dict.fromkeys(p.findall(question))) for field, p in ID_PATTERNS.items()}
-    if known_refs and not any(found.values()):  # a follow-up that names nothing reuses the caller's own refs
+    version = _VERSION.search(question)
+    if known_refs and not any(found.values()) and not version:  # a follow-up that names nothing reuses the caller's own refs
         for field, refs in known_refs.items():
             if field in found and refs:
                 found[field] = tuple(refs)
-    version = _VERSION.search(question)
     material = next((name for name, p in _MATERIALS if p.search(question)), None)
     return Scope(**found, wording_version=f"v{version.group(1)}" if version else None, material=material)
 

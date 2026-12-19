@@ -431,10 +431,26 @@ def test_human_handoff_followup_yes_and_decline(real_service, tmp_path):
         store.close()
 
 
-def test_direct_talk_to_human_request(portal_ask):
-    resp, trace = portal_ask("I want to talk to a human agent")
+@pytest.mark.parametrize("request_text", ["I want to talk to a human agent", "Human", "Agent, please."])
+def test_direct_talk_to_human_request(portal_ask, request_text):
+    resp, trace = portal_ask(request_text)
     assert trace.outcome == "answered"
     assert trace.topic == "human_handoff"
     assert resp.sources == ["Circular_LS-CL-2025-09.pdf"]
     ok, _reason = check_speech_safety(resp.answer)
     assert ok is True
+
+
+def test_damage_guidance_cites_each_applicable_reporting_window(real_service, tmp_path):
+    store = PortalStore(tmp_path / "portal.db")
+    try:
+        profile = _resolve_seeded_account(real_service.db, "CU-10010")
+        req = PortalAskRequest(question="I dented my door. What should I do?")
+        resp, trace = portal_lookup(real_service, store, profile, req)
+        assert trace.topic == "claim_procedure_guidance"
+        assert "7 days under Wording v3" in resp.answer
+        assert "48 hours under Wording v4" in resp.answer
+        assert len([s for s in resp.sources if s.endswith("clause F1")]) == 2
+        assert "₹50,000" not in resp.answer
+    finally:
+        store.close()

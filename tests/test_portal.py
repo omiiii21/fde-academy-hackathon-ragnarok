@@ -562,3 +562,41 @@ def test_portal_chat_vehicle_portfolio_seeded_policy_and_followup_idv(service, p
     assert slos["citation_integrity"]["observed"] == "100.00%"
 
 
+
+
+@pytest.mark.parametrize(("reply", "topic"), [
+    ("Yes, please.", "human_handoff"),
+    ("No, thanks!", "human_handoff_declined"),
+    ("I don't want to talk to a human", "human_handoff_declined"),
+])
+def test_portal_offers_support_on_conflicting_evidence_and_scopes_followup(client, reply, topic):
+    assert client.post("/api/portal/login", json={"identifier": "CU-99904"}).status_code == 200
+
+    def turn(question, conversation="support"):
+        result = client.post("/api/portal/ask", json={"question": question, "conversation_id": conversation})
+        assert result.status_code == 200
+        return result.json()
+
+    miss = turn("How long does LaneSure take to settle a claim?")
+    assert miss["meta"]["outcome"] == "not_found"
+    assert miss["meta"]["offers_human"] is True
+    assert miss["answer"].count("Would you like to talk to a human") == 1
+    assert miss["sources"] == []
+    assert turn("yes", "other")["meta"]["topic"] != "human_handoff"
+
+    followup = turn(reply)
+    assert followup["meta"]["topic"] == topic
+    assert followup["meta"]["offers_human"] is False
+    assert turn("yes")["meta"]["topic"] != "human_handoff"
+
+
+def test_human_offer_does_not_override_clarification_or_privacy(client):
+    assert client.post("/api/portal/login", json={"identifier": "CU-99903"}).status_code == 200
+    for question, outcome in [
+        ("Tell me something interesting.", "needs_clarification"),
+        ("What is the status of claim CL-26-9999901?", "refused"),
+    ]:
+        body = client.post("/api/portal/ask", json={"question": question, "conversation_id": "guard"}).json()
+        assert body["meta"]["outcome"] == outcome
+        assert body["meta"]["offers_human"] is False
+        assert "talk to a human" not in body["answer"]

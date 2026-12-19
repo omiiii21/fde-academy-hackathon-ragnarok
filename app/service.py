@@ -26,7 +26,7 @@ from contract import MAX_QUESTION_CHARS, AskRequest, AskResponse, ContractViolat
 from db import ReadOnlyDB
 from evidence import EvidenceLedger, EvidenceStore, load_interim_store
 from handbooks.base import (
-    NOT_FOUND_TEXT, REFUSAL_ACTION, REFUSAL_CALLER, REFUSAL_OTHERS, REFUSAL_RESTRICTED, REFUSAL_SCOPE,
+    HUMAN_OFFER, NOT_FOUND_TEXT, REFUSAL_ACTION, REFUSAL_CALLER, REFUSAL_OTHERS, REFUSAL_RESTRICTED, REFUSAL_SCOPE,
     BudgetExceeded, WorkerContext, WorkerResult,
 )
 from handbooks.claim_files import delegated_status
@@ -339,6 +339,8 @@ class AskService:
             else:
                 trace.citations = sources
                 resp = AskResponse(answer=result.answer, value=result.value, sources=sources, refused=False)
+        if trace.outcome == "not_found":
+            resp.answer = f"{resp.answer} {HUMAN_OFFER}"
         if started is not None:
             trace.add_span("compose_citations", started, t_comp, status="ok", detail=f"{trace.outcome} ({len(trace.citations)} src)")
         return resp

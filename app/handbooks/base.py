@@ -35,9 +35,11 @@ REFUSAL_SCOPE = "That's outside what LaneSure's claims desk can help with."
 REFUSAL_RESTRICTED = "I can't share that. Fraud and investigation information is restricted to claims managers."
 REFUSAL_CALLER = "I can't verify your access for this request, so I can't answer it."
 
+HUMAN_OFFER = "Would you like to talk to a human at the LaneSure Claims Desk?"
+
 NOT_FOUND_TEXT = {
-    "missing": "LaneSure's documents don't contain a trusted clause that answers this. Would you like to talk to a human at the LaneSure Claims Desk?",
-    "not_effective": "The wording that governs this policy isn't in LaneSure's documents, so I won't substitute another version. Would you like to talk to a human at the LaneSure Claims Desk?",
+    "missing": "LaneSure's documents don't contain a trusted clause that answers this.",
+    "not_effective": "The wording that governs this policy isn't in LaneSure's documents, so I won't substitute another version.",
     "unreadable": "The only evidence for this can't be read reliably, so I won't guess. It has been left for review.",
     "conflict": "LaneSure's documents give conflicting versions of this, so I won't pick one. It needs review by the claims desk.",
     "no_date": "I need the policy's start date or the event date to pick the right document.",

@@ -443,12 +443,11 @@ _GENERIC_COVERAGE_TERMS: frozenset[str] = frozenset({
 
 _ITEM_NOT_IN_WORDING = (
     "LaneSure's published policy documents don't state a specific rule for that item, "
-    "so I can't confirm whether it is covered or excluded. "
-    "Would you like to talk to a human at the LaneSure Claims Desk?"
+    "so I can't confirm whether it is covered or excluded."
 )
 _NO_DECIDING_CLAUSE = (
     "I couldn't find a clause in LaneSure's published documents that clearly answers that, "
-    "so I can't confirm it. Would you like to talk to a human at the LaneSure Claims Desk?"
+    "so I can't confirm it."
 )
 
 

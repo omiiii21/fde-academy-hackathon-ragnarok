@@ -102,7 +102,7 @@ async function flushMicrotasks() {
   for (let i = 0; i < 4; i += 1) await Promise.resolve();
 }
 
-function makeHarness({ sttOpts = {}, ttsOpts = {}, srClass = null, askFn = null } = {}) {
+function makeHarness({ sttOpts = {}, ttsOpts = {}, srClass = null, askFn = null, hasHumanOffer } = {}) {
   const stt = makeMockStt(sttOpts);
   const tts = makeMockTts(ttsOpts);
   const asked = [];
@@ -142,6 +142,7 @@ function makeHarness({ sttOpts = {}, ttsOpts = {}, srClass = null, askFn = null 
     speechDecision,
     normalizeTranscript,
     decideUtterance,
+    hasHumanOffer,
     speechRecognitionClass: () => srClass,
     setIntervalFn: (fn) => {
       const id = nextTimerId++;
@@ -1142,4 +1143,21 @@ test('live voice holds incomplete trailing fragments in confirm and ignores pure
   assert.equal(adapter.getState().livePhase, 'confirming');
   assert.equal(adapter.getState().livePendingConfirm, 'Uh, can you tell me the list of');
   assert.equal(submitted.length, 0);
+});
+
+test('live voice accepts short replies only when ARIA has offered human support', async () => {
+  for (const reply of ['No.', 'Nope', 'Okay', 'OK']) {
+    let pending = false;
+    const h = makeHarness({ hasHumanOffer: () => pending });
+    await h.adapter.startLiveConversation();
+    h.stt.emitFinal(reply, 0.95);
+    h.flushTimeouts();
+    assert.equal(h.asked.length, 0);
+    pending = true;
+    h.stt.emitFinal(reply, 0.95);
+    h.flushTimeouts();
+    await flushMicrotasks();
+    assert.deepEqual(h.asked.map((req) => req.question), [reply]);
+    h.adapter.resetSession();
+  }
 });

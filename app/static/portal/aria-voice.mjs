@@ -76,6 +76,7 @@ export function createAriaVoiceAdapter({
   onAutoReadChange = () => {},
   onAnnounce = () => {},
   onLiveSubmit = null,
+  hasHumanOffer = () => false,
   onLiveTone = () => {},
   onLiveEnergy = () => {},
   onLiveReveal = () => {},
@@ -868,7 +869,8 @@ export function createAriaVoiceAdapter({
     }
   }
 
-  const FILLER_ONLY_RE = /^(?:uh+|um+|uhh+|er+|erm+|ah+|hmm+|oh|well|no|nope|wait|hey|aria|ok|okay)[\s,!?.]*$/i;
+  const FILLER_ONLY_RE = /^(?:uh+|um+|uhh+|er+|erm+|ah+|hmm+|oh|well|wait|hey|aria)[\s,!?.]*$/i;
+  const SHORT_REPLY_RE = /^(?:no|nope|ok|okay)[\s,!?.]*$/i;
   const DANGLING_END_RE = /\b(?:of|the|a|an|my|your|our|their|to|for|about|in|on|with|and|or|that|which|from|at|by|is|are|was|were|do|does|did|can|could|would|will|uh+|um+|er+|erm+)$/i;
 
   function isIncompleteSpokenFragment(text) {
@@ -885,7 +887,8 @@ export function createAriaVoiceAdapter({
     const decision = decideUtterance({ text: cleaned, confidence });
     liveTranscript = '';
 
-    if (decision.action === 'ignore' || !decision.text || FILLER_ONLY_RE.test(decision.text)) {
+    if (decision.action === 'ignore' || !decision.text || FILLER_ONLY_RE.test(decision.text)
+        || (SHORT_REPLY_RE.test(decision.text) && !hasHumanOffer())) {
       liveConsecutiveSilent += 1;
       if (liveConsecutiveSilent <= 2) {
         scheduleLiveListenCallback(

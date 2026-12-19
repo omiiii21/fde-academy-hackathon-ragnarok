@@ -28,7 +28,7 @@ import {
   friendlySourceLabel,
   preparePromptSuggestions,
   statusDisplayHeading,
-} from './aria-voice.mjs?v=20261219h';
+} from './aria-voice.mjs?v=20261219i';
 
 const ROLE_SCOPE_COPY = {
   customer: 'Own records only',
@@ -553,6 +553,7 @@ export function createPortalChatbot({ onOpenClaim = null, onOpenSupport = null, 
       autoReadToggle.setAttribute('aria-checked', String(Boolean(enabled)));
     },
     onAnnounce: announceSR,
+    hasHumanOffer: () => Boolean(lastMeta?.offers_human),
     onLiveSubmit: (questionText) => {
       input.value = '';
       resizeInput();
@@ -1110,7 +1111,7 @@ export function createPortalChatbot({ onOpenClaim = null, onOpenSupport = null, 
   function buildHumanHandoffCard(isCustomer) {
     const box = elNode('div', 'human-handoff-box');
     const head = elNode('div', 'human-handoff-head');
-    head.append(makeSvg(ICONS.phone, 'ic-xs'), elNode('span', '', 'LaneSure Claims Desk · Human Support'));
+    head.append(makeSvg(ICONS.phone, 'ic-xs'), elNode('span', '', 'LaneSure Claims Desk · Demo contacts'));
     const rows = elNode('div', 'human-handoff-rows');
 
     const r1 = elNode('div', 'human-handoff-row');
@@ -1157,18 +1158,15 @@ export function createPortalChatbot({ onOpenClaim = null, onOpenSupport = null, 
     const claimNo = mentioned[0] || activeCaseId;
     const isCustomer = currentUser?.role === 'customer';
     const intent = meta?.intent || '';
-    const offersHuman = !response.refused && (
-      outcome === 'not_found'
-      || outcome === 'uncited'
-      || /talk to a human/i.test(response.answer || '')
-    );
+    const offersHuman = !response.refused && (meta?.offers_human ?? (outcome === 'not_found' || outcome === 'uncited'));
 
     if (offersHuman) {
       chips.push({ label: 'Talk to a human', question: 'Yes, I would like to talk to a human', primary: true });
+      chips.push({ label: 'No thanks', question: 'No thanks' });
       if (isCustomer && onOpenSupport) {
         chips.push({ label: 'Helpline & Contact', action: 'open_support' });
       }
-    } else if (meta?.topic === 'claim_procedure_guidance' || meta?.topic === 'portal_howto') {
+    } else if (meta?.topic === 'claim_procedure_guidance') {
       if (isCustomer && onRaiseClaim) {
         chips.push({ label: '+ Raise a Claim', action: 'raise_claim', primary: true });
       }
@@ -1193,7 +1191,7 @@ export function createPortalChatbot({ onOpenClaim = null, onOpenSupport = null, 
         chips.push({ label: `Check IDV (${pols[0]})`, question: `What is the IDV for ${pols[0]}?` });
         chips.push({ label: `Expiry (${pols[0]})`, question: `When does ${pols[0]} expire?` });
       }
-    } else if (claimNo && !response.refused) {
+    } else if (claimNo && !response.refused && !meta?.topic?.startsWith('human_handoff')) {
       const valLower = String(response.value || '').toLowerCase();
       if (intent === 'claim_status' && PAYOUT_OK_STATUSES.has(valLower)) {
         chips.push({
@@ -1247,7 +1245,7 @@ export function createPortalChatbot({ onOpenClaim = null, onOpenSupport = null, 
     if (outcome === 'refused') return 'Declined';
     if (outcome === 'not_found') return 'Not in records';
     if (outcome === 'clarify') return 'Clarification';
-    if (outcome === 'no_figure') return 'Pending assessment';
+    if (outcome === 'no_figure') return 'Needs review';
     if (outcome === 'uncited') return 'Unverified';
     return OUTCOME_COPY[outcome]?.label || 'Response';
   }
@@ -1259,7 +1257,8 @@ export function createPortalChatbot({ onOpenClaim = null, onOpenSupport = null, 
     const meta = metaOverride !== undefined ? metaOverride : lastMeta;
     const isCustomer = currentUser?.role === 'customer';
     const isConversational = !response.refused && meta?.outcome === 'conversational';
-    const outcome = isConversational ? 'conversational' : classifyReply(response);
+    const outcome = isConversational ? 'conversational'
+      : meta?.offers_human && response.value === null ? 'no_figure' : classifyReply(response);
     const copy = isConversational
       ? { label: 'ARIA', headline: null }
       : (OUTCOME_COPY[outcome] || { label: 'Response', headline: null });
@@ -1341,9 +1340,9 @@ export function createPortalChatbot({ onOpenClaim = null, onOpenSupport = null, 
       card.append(callout);
     } else if (friendlyHeading) {
       card.append(elNode('p', 'msg-status-heading', friendlyHeading));
-    } else if (shownVal.kind !== 'none') {
+    } else if (shownVal.kind !== 'none' && meta?.topic !== 'human_handoff') {
       card.append(elNode('p', 'msg-figure', shownVal.text));
-    } else if (copy.headline && outcome !== 'answered') {
+    } else if (copy.headline && outcome !== 'answered' && !meta?.offers_human) {
       card.append(elNode('p', 'msg-figure is-muted', copy.headline));
     }
 
@@ -1381,24 +1380,23 @@ export function createPortalChatbot({ onOpenClaim = null, onOpenSupport = null, 
       const sumLeft = elNode('span', 'audit-sum-left');
 
       const isVerifiedSummary = outcome === 'answered' && parsedSources.length > 0 && allPass;
-      sumLeft.append(elNode('span', `audit-dot${isVerifiedSummary ? ' ok' : allPass ? ' ok' : ' warn'}`));
+      sumLeft.append(elNode('span', `audit-dot${isVerifiedSummary ? ' ok' : ' warn'}`));
 
       if (isCustomer && isVerifiedSummary) {
         const primarySrc = parsedSources[0].label.toLowerCase().includes('records')
           ? parsedSources[0].label.toLowerCase()
           : 'LaneSure policy documents';
         sumLeft.append(document.createTextNode(`Verified against ${primarySrc}`));
-      } else if (isCustomer) {
-        sumLeft.append(document.createTextNode('How ARIA verified this'));
       } else {
-        sumLeft.append(document.createTextNode(`How ARIA verified this · ${passCount}/${checks.length} checks`));
+        const label = meta?.offers_human ? 'What ARIA checked' : 'Response checks';
+        sumLeft.append(document.createTextNode(isCustomer ? label : `${label} · ${passCount}/${checks.length} checks`));
       }
 
       const sumRight = elNode('span', 'audit-sum-right');
       if (!isCustomer && meta?.total_ms != null) {
         sumRight.append(elNode('span', 'mono audit-ms', `${Math.round(meta.total_ms)} ms`));
       }
-      sumRight.append(elNode('span', 'audit-toggle-label', 'View evidence'), elNode('span', 'audit-chev', '▾'));
+      sumRight.append(elNode('span', 'audit-toggle-label', parsedSources.length ? 'View evidence' : 'View details'), elNode('span', 'audit-chev', '▾'));
       summary.append(sumLeft, sumRight);
       details.append(summary);
 
@@ -1793,6 +1791,7 @@ export function createPortalChatbot({ onOpenClaim = null, onOpenSupport = null, 
     if (activeCaseId && onOpenClaim) onOpenClaim(activeCaseId);
   });
   contextClearBtn.addEventListener('click', () => {
+    lastMeta = null;
     controller.conversationId = newConversationId();
     setActiveCase(null);
     if (!isWelcomeShowing()) {
@@ -1806,6 +1805,7 @@ export function createPortalChatbot({ onOpenClaim = null, onOpenSupport = null, 
     controller.interrupt('new_chat');
     setBusy(false);
     setInfoPopover(false);
+    lastMeta = null;
     controller.conversationId = newConversationId();
     renderWelcome();
     statusEl.textContent = '';
@@ -1902,6 +1902,7 @@ export function createPortalChatbot({ onOpenClaim = null, onOpenSupport = null, 
     currentSuggestions = preparePromptSuggestions(rawPrompts, user.role, sessionFlags);
 
     controller.setCaller({ id: user.id, role: user.role });
+    lastMeta = null;
     controller.conversationId = newConversationId();
 
     identitySub.textContent = `${user.id} · ${ROLE_SCOPE_COPY[user.role] || user.role}`;
@@ -1945,6 +1946,7 @@ export function createPortalChatbot({ onOpenClaim = null, onOpenSupport = null, 
     voiceAdapter.resetSession({ preservePrefs: false });
     controller.interrupt('logout');
     controller.disableVoice();
+    lastMeta = null;
     controller.conversationId = newConversationId();
     setBusy(false);
     isOpen = false;
@@ -1955,7 +1957,6 @@ export function createPortalChatbot({ onOpenClaim = null, onOpenSupport = null, 
     currentUser = null;
     rawPrompts = [];
     currentSuggestions = [];
-    lastMeta = null;
     lastQuestion = '';
     responseCards.clear();
     setActiveCase(null);

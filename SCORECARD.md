@@ -15,7 +15,7 @@ Replace this file with the actual scorer output from the live deployment when it
 
 ## Recorded voice demo (D9)
 
-[Watch the recorded customer voice demo](https://drive.google.com/file/d/1jQxZlT9FLJ8-WwigwE7qHmauFRMVNm_l/view?usp=sharing). The recording captures spoken questions and app replies, with source citations shown in the chat. The times below are approximate.
+[Watch the recorded customer voice demo](https://drive.google.com/file/d/1jQxZlT9FLJ8-WwigwE7qHmauFRMVNm_l/view?usp=sharing). **Team review: all four planned voice exchanges reviewed.** Each shows a spoken question, a spoken app reply, and an on-screen source. The fifth exchange is a bonus follow-up. Timestamps are approximate.
 
 | Around | Customer question | On-screen answer or source |
 | --- | --- | --- |
@@ -25,4 +25,4 @@ Replace this file with the actual scorer output from the live deployment when it
 | 1:54 | How much is payable for ₹6,800 in eligible v5 consumables? | ₹5,000 payable and ₹1,800 remaining; v5 C4A. |
 | 2:29 | Is damage to my car audio system covered? | Follow-up on factory-fitted versus aftermarket equipment; own-damage wording, C1. |
 
-D9 is judge-scored separately. This recording does not change the automated score above.
+This is the team's review of the recording, not an official D9 result. The automated score above is unchanged.

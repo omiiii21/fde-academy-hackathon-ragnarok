@@ -5,7 +5,7 @@ A synthetic motor-insurance claims assistant built for FDE Academy Hackathon RAG
 | Deliverable | Status |
 |---|---|
 | Live assistant and API docs | Railway build configuration is included. A public service URL has not been verified in this snapshot. |
-| 8–10 minute English walkthrough | A public recording link has not been verified in this snapshot. |
+| Voice demo (D9) | [Watch the recorded voice exchanges](https://drive.google.com/file/d/1jQxZlT9FLJ8-WwigwE7qHmauFRMVNm_l/view?usp=sharing) · [Timestamps and on-screen sources](SCORECARD.md#recorded-voice-demo-d9) |
 | Results and trade-offs | [Evaluation](EVALUATION.md) · [Decisions](DECISIONS.md) · [Product requirements](PRD.md) |
 
 ## Three things to try

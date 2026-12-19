@@ -543,6 +543,40 @@ section.entering .aria-mark img{animation:ariaring .85s var(--ease) .07s both}
 .rag-end span:first-child{background:#eaf5f0;border-color:#8db7a4}
 .rag-caption{margin:.95rem 0 0;color:var(--ink2);font-size:.9rem}
 @media(max-width:760px){.rag-flow{grid-template-columns:1fr 1fr}.rag-step{min-height:0}.rag-step::after{display:none}.rag-end{grid-template-columns:1fr}.rag-tag{margin-left:0}}
+.trace-stage{display:grid;grid-template-columns:minmax(0,1fr) clamp(12rem,17vw,15rem);gap:clamp(1rem,2.5vw,2rem);align-items:start}
+#s3 .trace-stage .arch{--gl:clamp(2.65rem,3.6vw,3.65rem);grid-template-columns:minmax(6.4rem,8.3rem) repeat(6,minmax(0,1fr));column-gap:clamp(.5rem,1vw,.95rem)}
+.trace-stack{align-self:start;margin-top:clamp(1rem,3.5vh,2.2rem);min-height:13.25rem;padding:1rem 1.05rem;background:#f5f9ff;border:1px solid #94adca;border-top:3px solid #21497a;border-radius:.75rem;color:var(--ink);box-shadow:0 12px 40px #1e477016}
+.stack-kicker{font-size:.72rem;font-weight:750;letter-spacing:.14em;color:#21497a}
+.trace-stack h3{font-size:clamp(1.12rem,1.55vw,1.38rem);margin:.5rem 0 .55rem;line-height:1.1}
+#stackTech{font:650 .92rem/1.36 var(--mono);color:#21497a;margin:0;overflow-wrap:anywhere}
+#stackWhy{font-size:.86rem;line-height:1.4;margin:.52rem 0 0;color:var(--ink2)}
+@media(max-width:1060px){
+ .trace-stage{display:flex;flex-direction:column;gap:.65rem}
+ #s3 .trace-stage .arch{--gl:3.25rem;grid-template-columns:minmax(0,1fr);width:100%;order:2}
+ .trace-stack{width:100%;order:1;position:sticky;top:3.85rem;z-index:4;margin-top:.35rem;min-height:0;padding:.62rem .7rem}
+ .trace-stack h3{margin:.22rem 0 .3rem}
+ #stackTech,#stackWhy{font-size:.8rem}
+ #s3 .st{scroll-margin-top:12rem}
+}
+@media(max-width:380px){.trace-stack{top:5.85rem}}
+
+.stack-ident{display:flex;align-items:center;gap:.55rem;margin:.37rem 0 .35rem}
+.stack-icon:not([hidden]){display:grid;place-items:center;width:2rem;height:2rem;flex:none;border-radius:.55rem;background:#e4eefe;color:#21497a}
+.stack-icon svg{width:1.25rem;height:1.25rem;stroke:currentColor;stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
+#s3 .gl[role=button]{cursor:pointer}
+#s3 .gl[role=button]:focus-visible{outline:2px solid #21497a;outline-offset:3px}
+
+.ing-grid{display:grid;grid-template-columns:1.08fr 1fr;gap:clamp(.7rem,2vw,1.8rem)}
+.ing-card{padding:clamp(.75rem,1.5vw,1.2rem);border-radius:.85rem;border:1px solid #8caaa8;background:#eef7f4;color:var(--ink);min-width:0}
+.ing-route{border-color:#9ab1d0;background:#edf4fd}
+.ing-card h3{font-size:clamp(1.2rem,2.05vw,1.8rem);letter-spacing:-.035em;line-height:1.06;margin:.12rem 0 .58rem}
+.ing-card h3 span{font-weight:500;color:#21497a;margin-right:.27em}
+.ing-row{display:grid;grid-template-columns:minmax(6.3rem,.86fr) minmax(0,1fr);gap:.45rem;align-items:baseline;padding:.53rem .05rem;border-top:1px solid #8ba3bd77}
+.ing-row b{font-size:clamp(.89rem,1.19vw,1.09rem);line-height:1.15}
+.ing-row span{font-size:clamp(.79rem,1.02vw,.99rem);line-height:1.2;color:var(--ink2)}
+.ing-bottom{margin-top:clamp(.65rem,2vh,1.2rem);font-size:clamp(.84rem,1.22vw,1.14rem);line-height:1.45;color:var(--ink)}
+.ing-bottom span{color:#31557c;margin:0 .22em}
+@media(max-width:750px){.ing-grid{grid-template-columns:1fr}.ing-row{padding:.47rem .04rem}}
 </style>
 </head>
 <body class="on1"><div class="sky" aria-hidden="true"><div class="cl cl-far" data-layer="far"><i></i></div><div class="cl cl-mid" data-layer="mid"><i></i></div><div class="cl cl-near" data-layer="near"><i></i></div></div>
@@ -647,6 +681,7 @@ section.entering .aria-mark img{animation:ariaring .85s var(--ease) .07s both}
       <button class="tbtn step-next" id="traceNext" type="button" aria-label="Next trace step" disabled><span aria-hidden="true">→</span></button>
     </div>
   </div>
+  <div class="trace-stage">
   <div class="arch" id="route" role="group" aria-label="Request path in three stages">
     <svg class="wires" aria-hidden="true"></svg>
 
@@ -667,9 +702,16 @@ section.entering .aria-mark img{animation:ariaring .85s var(--ease) .07s both}
 
     <p class="jl" style="grid-area:j2">Evidence found</p>
 
-    <div class="stg opt" data-s="3" style="grid-area:s3"><span class="stg-n" aria-hidden="true">3</span><b>Answer model</b><span>Optional synthesis</span></div>
+    <div class="stg opt" data-s="3" style="grid-area:s3"><span class="stg-n" aria-hidden="true">3</span><b>Answer synthesis</b><span>Optional</span></div>
     <div class="st opt" data-s="3" style="grid-area:m"><span class="gl" data-n="m"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h9M4 10h9M4 13.5h9M4 17h6M15.5 6.5c1.3 0 1.8.6 1.8 1.8v1.6c0 1 .5 1.6 1.7 1.6-1.2 0-1.7.6-1.7 1.6v1.6c0 1.2-.5 1.8-1.8 1.8"/></svg></span><b>Answer model</b><span class="ex"></span></div>
     <div class="st out" data-s="3" style="grid-area:o3"><span class="gl" data-n="o3"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 3.5h-6A1.5 1.5 0 0 0 6 5v14a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 18 19V8zM13.5 3.5V8H18M9.2 14l2 2 3.6-4"/></svg></span><b>Cited response</b><span class="ex"></span></div>
+  </div>
+    <aside id="traceStack" class="trace-stack" aria-label="Technology used in active trace step" aria-live="polite" aria-atomic="true">
+      <span class="stack-kicker">TECH STACK</span>
+      <div class="stack-ident"><span id="stackIcon" class="stack-icon" aria-hidden="true" hidden></span><h3 id="stackTitle">Choose a trace</h3></div>
+      <p id="stackTech">Pick Demo claim or Open policy question, then press →.</p>
+      <p id="stackWhy"></p>
+    </aside>
   </div>
 
   
@@ -686,19 +728,28 @@ section.entering .aria-mark img{animation:ariaring .85s var(--ease) .07s both}
 
 <!-- 4 · Chat mock -->
 <section id="sRag" class="dg" data-title="Inside policy RAG" hidden>
-<div class="wrap">
- <div class="hrow"><div class="heading"><span class="rag-kicker">TIER 2 · INSIDE POLICY RAG</span><h2>Find the clause. <span class="soft">Then answer.</span></h2></div></div>
- <div class="rag-quote"><span aria-hidden="true">“</span><strong>What’s covered after waterlogging?</strong><span class="rag-tag">Open policy question</span></div>
- <div class="rag-flow"><article class="rag-step"><span class="rag-n">01</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="12" r="4"/><path d="M14 12h3m0 0v-6h4m-4 6v6h4"/></svg><h3>Expand</h3><p>waterlogging → flood</p></article><article class="rag-step"><span class="rag-n">02</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M6 16v-4m5 4V7m5 9V4"/></svg><h3>Score with BM25</h3><p>Rare topic words count more</p></article><article class="rag-step"><span class="rag-n">03</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7v6l-4 2v-8z"/></svg><h3>Filter</h3><p>Role · version · date</p></article><article class="rag-step"><span class="rag-n">04</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h9M5 12h6M5 18h4m7-5 3-4 3 4m-3-4v11"/></svg><h3>Rerank</h3><p>Subject · phrase · authority</p></article><article class="rag-step"><span class="rag-n">05</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h8l4 4V20H6zM14 4v4h4M9 12h6m-6 4h6"/></svg><h3>Return evidence</h3><p>Up to five eligible passages</p></article></div>
- <div class="rag-end"><span><b>Evidence found</b> → Cited excerpt or optional model summary</span><span><b>No support</b> → Couldn’t verify</span></div>
- <p class="rag-caption">Hybrid ranking: keywords + policy rules. No vector search in the demo.</p>
+<div class="wrap"><div class="hrow"><div class="heading"><span class="rag-kicker">TIER 2 · HOW EVIDENCE MEETS INTENT</span><h2>Find the clause. <span class="soft">Then answer.</span></h2></div></div>
+<div class="ing-grid">
+<article class="ing-card"><h3><span aria-hidden="true">①</span> Prepare evidence</h3>
+<div class="ing-row"><b>Approved PDFs &amp; docs</b><span>Extract text → citeable clauses</span></div>
+<div class="ing-row"><b>Selected scans</b><span>Reviewed text only</span></div>
+<div class="ing-row"><b>Locked or unreadable</b><span>Outside policy search</span></div>
+<div class="ing-row"><b>Call recordings</b><span>Reviewed facts, scoped claim lookup only</span></div>
+</article>
+<article class="ing-card ing-route"><h3><span aria-hidden="true">②</span> Route the question</h3>
+<div class="ing-row"><b>Coverage</b><span>“Is this covered?”</span></div>
+<div class="ing-row"><b>Claim status</b><span>“Where’s my claim?”</span></div>
+<div class="ing-row"><b>Payout</b><span>“How much can it pay?”</span></div>
+<div class="ing-row"><b>Grievance</b><span>“When is my complaint due?”</span></div>
+<div class="ing-row"><b>Restricted / unclear</b><span>Refuse or clarify when appropriate</span></div>
+</article></div>
+<div class="ing-bottom"><b>Eligible open policy question</b> <span>→</span> BM25 + synonyms <span>→</span> Filter &amp; rerank <span>→</span> Cite the clause</div>
 </div>
 <aside class="notes">
- <p>This continues the open policy question from slide four. A structured claim like CL-DEMO-07 resolves in Tier 1 and skips this path. An authorized unresolved policy question (intent unknown, or general policy_coverage clarification) reaches Tier 2. The example illustrates retrieval, not a coverage decision.</p>
- <p>Index 328 approved clause chunks once at startup (excluding 25 draft, archived, competitor, FAQ/brochure, encrypted SIU, corrupt and PII documents, plus a prompt-injection filter), keeping clause locators, authority, audience, effective dates and wording version. Stem query words with Snowball, expand known aliases and identify the subject; waterlogging adds flood, water and monsoon.</p>
- <p>BM25 scores matching terms based on rarity, frequency and passage length. Subject terms are scored separately; generic insurance vocabulary is weighted at a quarter when subject terms are present. Discard passages that are excluded for the caller’s role, out of date or from the wrong requested wording version.</p>
- <p>The second ranking stage combines IDF-weighted subject overlap (dropping under 50% coverage), literal-word preference over synonym-only matches, phrase and heading matches, authority and policy-version signals, returning up to five deduplicated chunks. Before answering, a strict eligibility gate checks ≥70% IDF subject coverage, ≤24-token span, cover-decision phrasing and governing wording preference.</p>
- <p>Only eligible EvidenceLedger passages can be quoted verbatim or summarized by the optional answer model (with identifier-scrubbed questions and re-checked citations). Without support, ARIA fails closed and does not guess. Hybrid here means lexical BM25 scoring plus metadata filters and rule-based reranking, not dense vectors; text plus vector retrieval is proposed on the scale slide.</p>
+<p><b>Two paths, not one.</b> We prepare evidence separately from classifying user questions. For approved PDFs, pypdf extracts readable text; approved DOCX sections and published Markdown provide text too. We split the material by clause or section and retain the source, locator, version, effective date, authority and role. The policy index is in-memory BM25, not a vector store.</p>
+<p><b>Hard inputs.</b> Trusted scanned evidence can use reviewed transcriptions tied to the original. Unreadable, locked, unapproved and conflicting sources stay out of the general index. Staff-only claim tools can use reviewed facts tied to the exact audio file for a complaint deadline; they don’t bulk-transcribe the recording library into policy search. Browser speech-to-text creates a user question, not policy evidence.</p>
+<p><b>Intent grouping.</b> Python rules group requests by what the caller needs: policy coverage, claim status and scoped claim facts, payout, grievance, or restricted/action/out-of-scope. Clear claim questions go to a versioned handbook; refusals stop and vague requests can clarify. Eligible unresolved policy questions may use Tier 2. The code does not learn intents from uploaded files.</p>
+<p><b>Search and answer.</b> BM25 emphasizes specific words, expands aliases such as waterlogging → flood, and then applies role, wording version, date and authority checks plus phrase/subject reranking. If an eligible clause supports the answer, quote it or use optional answer synthesis with checked citations. Otherwise don’t confirm a rule. No vector database in this demo.</p>
 </aside></section>
 
 <section id="s4" data-title="Sample answers" hidden>
@@ -901,6 +952,26 @@ const ro=new ResizeObserver(es=>es.forEach(e=>e.target.classList.contains('arch'
 const route=$('#route'),traceNote=$('#traceNote'),traceNext=$('#traceNext');
 const TR={demo:['q','g','p','h','w','o1'],open:['q','g','p','f','r','m','o3']};
 let traceKey=null,traceStep=0;
+const STACK={
+ q:['Question + role','Browser UI · FastAPI','The request arrives with the demo caller context.'],
+ g:['Caller check','Python · scoped SQLite access','The server resolves the caller; record access is checked before claim reads. Demo identities are synthetic.'],
+ p:['Planner','Python rules','Rules choose an intent. Optional GLM/MiniMax routing is separate and off by default.'],
+ h:['Versioned handbook','Versioned Python modules','The intent selects the code and tools for that workflow, not a prompt for an LLM.'],
+ w:['Deterministic worker','Python · read-only SQLite','Reads scoped claim facts and applies the applicable rule and payout math in code.'],
+ o1:['Cited response','Python citation validator · FastAPI','Returns the answer with the evidence actually used. No answer-model call on this trace.'],
+ f:['Role & date filter','Python metadata checks','Filters approved passages by role, applicable wording version and date.'],
+ r:['BM25 retrieval','rank-bm25 · Snowball stemming','Expands synonyms, then reranks by subject match, phrases and source authority. No vectors.'],
+ m:['Answer synthesis','Groq GPT-OSS 20B → OpenRouter free router','Optional model drafts from eligible excerpts only. If disabled or unavailable, ARIA can quote the clause.'],
+ x:['Couldn’t verify','Python evidence checks','No deciding clause means no model call and no guessed answer.'],
+ o3:['Cited response','Python citation validator · FastAPI','Returns a supported answer with its sources. Without a deciding clause, ARIA doesn’t guess.']
+};
+function setTraceStack(current){
+  const row=STACK[current]||['Ready to trace','Press → to start','One click advances one component.'];
+  ['stackTitle','stackTech','stackWhy'].forEach((id,i)=>document.getElementById(id).textContent=row[i]);
+  const slot=$('#stackIcon'),glyph=current&&$('[data-n="'+current+'"] svg',route);
+  slot.replaceChildren(...(glyph?[glyph.cloneNode(true)]:[]));slot.hidden=!glyph;
+
+}
 function paintTrace(scroll=false){
   const order=TR[traceKey],active=new Set(order.slice(0,traceStep)),current=order[traceStep-1];
   route.classList.add('tracing');route.dataset.trace=traceKey;
@@ -911,7 +982,7 @@ function paintTrace(scroll=false){
     if(active.has(id))stages.add(st.dataset.s);
   });
   $$('.stg',route).forEach(g=>g.classList.toggle('on',stages.has(g.dataset.s)));
-  lightArch(route);traceNote.textContent=traceStep+' / '+order.length;
+  lightArch(route);setTraceStack(current);traceNote.textContent=traceStep+' / '+order.length;
   traceNext.disabled=traceStep>=order.length;
   if(scroll&&matchMedia('(max-width:1060px)').matches) $('.st.current',route)?.scrollIntoView({block:'nearest',behavior:'instant'});
 }
@@ -921,6 +992,14 @@ $$('.route-ctl [data-t]').forEach(b=>b.onclick=()=>{
   paintTrace();
 });
 traceNext.onclick=()=>{if(traceKey&&traceStep<TR[traceKey].length){traceStep++;paintTrace(true)}};
+$$('.st .gl',route).forEach(node=>{
+  node.setAttribute('role','button');node.tabIndex=0;
+  node.setAttribute('aria-label','Inspect '+node.closest('.st').querySelector('b').textContent);
+  const inspect=()=>setTraceStack(node.dataset.n);
+  node.addEventListener('click',inspect);
+  node.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();inspect()}});
+});
+
 /* ---------- 4 · chat ---------- */
 const X=[
  {role:'customer',q:'How much is payable on claim CL-DEMO-07?',

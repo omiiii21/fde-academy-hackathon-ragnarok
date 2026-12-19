@@ -42,16 +42,30 @@ every implementation of this assistant should follow:
 -->
 
 
-## Run it on your laptop
+## Run it on your laptop (Judge Quickstart)
 
-```bash
-uv sync --locked
-cp app/.env.example app/.env        # then paste your keys into app/.env
-uv run python app/ingest.py         # build/update the local Chroma indexes
-uv run python app/app.py            # serves http://localhost:8000/ask
-```
+1. **Install dependencies & configure keys** (from the cloned repo root):
+   ```bash
+   uv sync --locked
+   cp app/.env.example app/.env        # set OPENROUTER_API_KEY (and SIU_PDF_PASSWORD if supplied)
+   ```
 
-[Change these lines if your start command is different. The judges run exactly what is written here.]
+2. **Build the Chroma index & start the API** (Terminal 1):
+   ```bash
+   uv run python app/ingest.py         # builds/updates app/.chroma
+   uv run python app/app.py            # serves http://127.0.0.1:8000/ask
+   ```
+
+3. **Run scenarios against the running server** (Terminal 2):
+   ```bash
+   # Public scenarios
+   uv run python tools/runner.py --url http://127.0.0.1:8000/ask --questions scenarios/questions.jsonl --out answers.jsonl
+   uv run python tools/score.py --key scenarios/key.jsonl --answers answers.jsonl --scorecard SCORECARD.md
+
+   # Secret test scenarios (replace paths with the secret files)
+   uv run python tools/runner.py --url http://127.0.0.1:8000/ask --questions path/to/secret_questions.jsonl --out secret_answers.jsonl
+   uv run python tools/score.py --key path/to/secret_key.jsonl --answers secret_answers.jsonl --scorecard SECRET_SCORECARD.md
+   ```
 
 ## Results
 

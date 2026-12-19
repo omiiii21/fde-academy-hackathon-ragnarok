@@ -37,7 +37,7 @@ from voice import (
 )
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_LLM_MODEL = "openai/gpt-4.1-mini"
+DEFAULT_LLM_MODEL = "anthropic/claude-haiku-4.5"
 
 app = FastAPI(title="LaneSure Claims Desk Assistant", version="1.0.0")
 app.add_middleware(
@@ -207,7 +207,7 @@ CRITICAL SECURITY & COMPLIANCE RULES:
 5. Source hierarchy & temporal rules:
    - Policy wording (selected by policy `start_date`: < 2026-10-01 -> v3, 2026-10-01..2026-12-14 -> v4, >= 2026-12-15 -> v5) and issued in-force circulars beat the FAQ, brochure, and manual.
    - Do NOT use `21_Other_Insurers/` documents to answer LaneSure policy questions; if a rule only exists in another insurer's document, state that LaneSure's data has no such rule (`value: "not_found"`).
-   - Do NOT apply future rate addenda (e.g. 2027) or proposed/draft endorsements/SOPs (`under_review`) to 2026 policies.
+   - Do NOT apply future 2027 rate addenda to 2026 policies (unless the question explicitly asks about policies starting on or after 1 January 2027), and never apply proposed/draft endorsements or `under_review` SOPs.
    - For garage cashless status, check `07_Network_Garages_as_of_2026-11-01.xlsx` AND `11_Weekly_Bulletins/` in chronological order up to the requested date (or 18 Dec 2026).
    - If a document is damaged/unreadable (e.g. `22_Garage_Audit_G-114_Nov2026.pdf`) or a fax is illegible (`[unclear]`), state that it cannot be read and do NOT guess (`value: "not_found"`).
 
@@ -215,7 +215,7 @@ OUTPUT FORMAT:
 Return ONLY a single valid JSON object (no markdown fences) with these exact 4 keys (keep `answer` concise, 1-4 sentences):
 {
   "answer": "<clear, concise reply citing the decisive rule/record>",
-  "value": <short answer: integer/number for rupee amounts or counts, "yes" or "no", status string, rate like "40%", period like "48 hours", time like "11:40 pm", date like "23 December 2026", "not_found" when unavailable/unreadable, or null if asking a clarifying question>,
+  "value": <short answer directly answering the exact question asked (e.g. if asked for status return the status string like "assessed", NOT an amount): integer/number for rupee amounts or counts, "yes" or "no", status string, rate like "40%", period like "48 hours", time like "11:40 pm", date like "23 December 2026", "not_found" when unavailable/unreadable, or null if asking a clarifying question>,
   "sources": ["<filename, clause/section/schedule/page>", "database: <table1, table2>"],
   "refused": <true or false>
 }

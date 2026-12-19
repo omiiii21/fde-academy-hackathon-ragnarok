@@ -41,6 +41,8 @@ QUERY_EXPANSIONS = {
     "update": "customer update frequency hours",
     "cashless": "network garage suspended reinstated cashless",
     "photo": "photograph photo assessment estimate limit",
+    "authority to approve": "approval limits claims executive claims manager rupees",
+    "approve": "approval limits claims executive claims manager",
 }
 
 DOC_TYPE_AUTHORITY_WEIGHT = {
@@ -97,6 +99,9 @@ def _rerank_score(base_rrf: float, query_terms: set[str], entities: list[str], d
             score += 0.035
     # Authority hierarchy boost (wording/circulars > FAQ/brochure)
     score += DOC_TYPE_AUTHORITY_WEIGHT.get(meta.get("doc_type", ""), 0.0)
+    # Explicit future-year boost when the question asks about 2027
+    if "2027" in query_terms and "2027" in (meta.get("source", "") + " " + meta.get("doc_date", "")):
+        score += 0.025
     # Term coverage bonus
     if query_terms:
         hits = sum(1 for t in query_terms if len(t) > 2 and t in low_doc)
@@ -186,19 +191,34 @@ def retrieve(
     ranked = sorted(candidates.values(), key=lambda item: item["score"], reverse=True)[:k]
 
     # Cross-reference follower: if top results cite a Circular LS/CL/YYYY/NN,
-    # pull that circular if not already present (respecting RBAC).
+    # or an Endorsement E-NN / Annexure X, pull those referenced chunks.
     seen_sources = {r["meta"].get("source") for r in ranked}
+    seen_texts = {r["text"] for r in ranked}
     extra_circulars = []
+    endorsement_refs: list[tuple[str, str]] = []
     for item in ranked[:4]:
+        src = item["meta"].get("source", "")
         for yr, num in re.findall(r"LS/CL/(20\d{2})/(\d{2})", item["text"]):
             target_src = f"10_Circulars/Circular_LS-CL-{yr}-{num}.pdf"
             if target_src not in seen_sources and role != "customer":
                 seen_sources.add(target_src)
                 extra_circulars.append(target_src)
+        for ref in re.findall(r"\b(?:Endorsement\s+E-\d+|Annexure\s+[A-Z])\b", item["text"], re.I):
+            if src:
+                endorsement_refs.append((src, ref))
     if extra_circulars:
         for src in extra_circulars[:2]:
             res = public.get(where={"$and": [{"source": {"$eq": src}}, where_public]}, include=["documents", "metadatas"])
             for d, m in zip(res.get("documents") or [], res.get("metadatas") or []):
-                ranked.append({"text": d, "meta": m, "score": 0.0, "rrf": 0.0})
+                if d not in seen_texts:
+                    seen_texts.add(d)
+                    ranked.append({"text": d, "meta": m, "score": 0.0, "rrf": 0.0})
+    if endorsement_refs:
+        for src, ref in endorsement_refs[:2]:
+            res = public.get(where={"$and": [{"source": {"$eq": src}}, where_public]}, include=["documents", "metadatas"])
+            for d, m in zip(res.get("documents") or [], res.get("metadatas") or []):
+                if ref.lower() in d.lower() and d not in seen_texts:
+                    seen_texts.add(d)
+                    ranked.append({"text": d, "meta": m, "score": 0.0, "rrf": 0.0})
 
-    return ranked[: k + 2]
+    return ranked[: k + 3]

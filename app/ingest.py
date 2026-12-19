@@ -37,6 +37,7 @@ CUSTOMER_PREFIXES = (
     "09_product_brochure",
     "14_grievance_redressal",
     "15_policy_wording",
+    "16_motor_claims_manual",
     "18_customer_letters",
     "28_customer_chats",
 )

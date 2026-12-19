@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LaneSure Claims Desk — Technical Architecture</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --card: #121a2f;
+      --card-2: #0f1628;
+      --border: #24304d;
+      --text: #e6edf7;
+      --muted: #93a4c3;
+      --primary: #38bdf8;
+      --primary-fg: #06131f;
+      --emerald: #34d399;
+      --amber: #fbbf24;
+      --rose: #fb7185;
+      --violet: #a78bfa;
+      --cyan: #22d3ee;
+    }
+    body.light {
+      --bg: #f4f7fb;
+      --card: #ffffff;
+      --card-2: #f8fafc;
+      --border: #dbe3ef;
+      --text: #0f172a;
+      --muted: #475569;
+      --primary: #0284c7;
+      --primary-fg: #ffffff;
+      --emerald: #059669;
+      --amber: #d97706;
+      --rose: #e11d48;
+      --violet: #7c3aed;
+      --cyan: #0891b2;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.85em;
+      background: rgba(148, 163, 184, 0.14);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+    .container { max-width: 1320px; margin: 0 auto; }
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 20px;
+    }
+    .eyebrow {
+      font-size: 11px;
+      font-family: ui-monospace, monospace;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--emerald);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 999px; background: var(--emerald); display: inline-block; }
+    h1 { margin: 4px 0 2px; font-size: 22px; font-weight: 700; }
+    .sub { margin: 0; font-size: 13px; color: var(--muted); }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .tab-group {
+      display: inline-flex;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 3px;
+      gap: 4px;
+    }
+    .btn {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      padding: 7px 14px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .btn:hover { color: var(--text); }
+    .btn.active {
+      background: var(--primary);
+      color: var(--primary-fg);
+    }
+    .theme-btn {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      padding: 8px 12px;
+      border-radius: 9px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .hidden { display: none !important; }
+
+    /* Diagram Tab */
+    .diagram-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      overflow-x: auto;
+    }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .legend-item { display: flex; align-items: center; gap: 6px; }
+    .swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+    svg.arch-svg { width: 100%; min-width: 1040px; height: auto; display: block; }
+    .svg-node { cursor: pointer; transition: opacity 0.15s ease; }
+    .svg-node:hover rect.box { stroke-width: 2.2; filter: brightness(1.08); }
+
+    /* Explorer Tab */
+    .explorer-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 20px;
+    }
+    @media (min-width: 1024px) {
+      .explorer-grid { grid-template-columns: 2fr 1fr; align-items: start; }
+    }
+    .layer {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    .layer-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      font-size: 11px;
+      font-family: ui-monospace, monospace;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+    .cards-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+    .cards-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+    .node-card {
+      text-align: left;
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      color: var(--text);
+      cursor: pointer;
+      transition: transform 0.14s ease, border-color 0.14s ease, opacity 0.2s ease;
+    }
+    .node-card:hover { transform: translateY(-2px); border-color: var(--primary); }
+    .node-card.selected { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.28); }
+    .node-card.dimmed { opacity: 0.28; }
+    .node-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }
+    .node-file { font-size: 11px; font-family: ui-monospace, monospace; color: var(--primary); }
+    .node-desc { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+
+    .flow-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+    .pill {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--muted);
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .pill.active { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
+
+    .aside-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    .kv-box {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 11px;
+      margin-top: 8px;
+      font-size: 12px;
+    }
+    .kv-label { font-size: 10px; font-family: ui-monospace, monospace; text-transform: uppercase; color: var(--muted); }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
+    th, td { text-align: left; padding: 7px 6px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div>
+        <div class="eyebrow"><span class="dot"></span> LaneSure General Insurance · Claims Desk Assistant</div>
+        <h1>Technical Architecture</h1>
+        <p class="sub">Switch between the visual system diagram and the interactive component explorer.</p>
+      </div>
+      <div class="controls">
+        <div class="tab-group" role="tablist">
+          <button id="tab-diagram" class="btn active" role="tab" aria-selected="true">Architecture Diagram</button>
+          <button id="tab-rag" class="btn" role="tab" aria-selected="false">Ingestion &amp; Retrieval</button>
+          <button id="tab-explorer" class="btn" role="tab" aria-selected="false">Component Explorer &amp; RBAC</button>
+        </div>
+        <button id="theme-toggle" class="theme-btn" type="button">Light Mode</button>
+      </div>
+    </header>
+
+    <!-- TAB 1: VISUAL ARCHITECTURE DIAGRAM -->
+    <section id="view-diagram" class="diagram-card">
+      <div class="legend">
+        <div class="legend-item"><span class="swatch" style="background: var(--primary);"></span> Request / Orchestration Flow</div>
+        <div class="legend-item"><span class="swatch" style="background: var(--violet);"></span> Voice STT / TTS Flow</div>
+        <div class="legend-item"><span class="swatch" style="background: var(--emerald);"></span> Deterministic DB &amp; Calculator</div>
+        <div class="legend-item"><span class="swatch" style="background: var(--amber);"></span> Hybrid RAG &amp; Ingestion</div>
+        <div class="legend-item"><span class="swatch" style="background: var(--rose);"></span> RBAC &amp; Security Boundary</div>
+      </div>
+
+      <svg class="arch-svg" viewBox="0 0 1200 840" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--primary)" />
+          </marker>
+          <marker id="arrow-violet" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--violet)" />
+          </marker>
+          <marker id="arrow-emerald" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--emerald)" />
+          </marker>
+          <marker id="arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--amber)" />
+          </marker>
+          <marker id="arrow-rose" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--rose)" />
+          </marker>
+        </defs>
+
+        <!-- Layer Swimlanes -->
+        <rect x="16" y="14" width="1168" height="118" rx="12" fill="var(--card-2)" stroke="var(--border)" />
+        <text x="32" y="36" fill="var(--muted)" font-size="11" font-family="monospace">1. PRESENTATION LAYER (Next.js / React · frontend/src/)</text>
+
+        <rect x="16" y="154" width="1168" height="186" rx="12" fill="var(--card-2)" stroke="var(--border)" />
+        <text x="32" y="176" fill="var(--muted)" font-size="11" font-family="monospace">2. API GATEWAY &amp; AGENT ORCHESTRATOR (FastAPI · app/app.py)</text>
+
+        <rect x="16" y="364" width="1168" height="218" rx="12" fill="var(--card-2)" stroke="var(--border)" />
+        <text x="32" y="386" fill="var(--muted)" font-size="11" font-family="monospace">3. DOMAIN ENGINES, RETRIEVAL &amp; SPEECH SERVICES (app/)</text>
+
+        <rect x="16" y="606" width="1168" height="218" rx="12" fill="var(--card-2)" stroke="var(--border)" />
+        <text x="32" y="628" fill="var(--muted)" font-size="11" font-family="monospace">4. DATA STORES, EXTERNAL PROVIDERS &amp; OFFLINE INGESTION</text>
+
+        <!-- LAYER 1 NODES -->
+        <g class="svg-node" data-jump="frontend-chat">
+          <rect class="box" x="48" y="48" width="510" height="68" rx="10" fill="var(--card)" stroke="var(--primary)" stroke-width="1.5" />
+          <text x="68" y="74" fill="var(--text)" font-size="14" font-weight="700">3-Persona Chat Console (page.tsx)</text>
+          <text x="68" y="96" fill="var(--muted)" font-size="12">Customer (CU-10421) · Claims Executive (ST-003) · Claims Manager (ST-001)</text>
+        </g>
+
+        <g class="svg-node" data-jump="frontend-voice">
+          <rect class="box" x="642" y="48" width="510" height="68" rx="10" fill="var(--card)" stroke="var(--violet)" stroke-width="1.5" />
+          <text x="662" y="74" fill="var(--text)" font-size="14" font-weight="700">Web Audio Voice Call UI (useVoiceCall.ts + CallPanel.tsx)</text>
+          <text x="662" y="96" fill="var(--muted)" font-size="12">MediaRecorder + AnalyserNode VAD (800ms silence) · 180s cap · Thinking fillers</text>
+        </g>
+
+        <!-- LAYER 2 NODES -->
+        <g class="svg-node" data-jump="guardrails">
+          <rect class="box" x="48" y="192" width="250" height="128" rx="10" fill="var(--card)" stroke="var(--rose)" stroke-width="1.6" />
+          <text x="64" y="218" fill="var(--text)" font-size="13.5" font-weight="700">Guardrails &amp; Memory</text>
+          <text x="64" y="240" fill="var(--muted)" font-size="11.5">• _quick_refusal() RBAC gate</text>
+          <text x="64" y="258" fill="var(--muted)" font-size="11.5">• Blocks SIU for non-managers</text>
+          <text x="64" y="276" fill="var(--muted)" font-size="11.5">• Blocks write/legal advice</text>
+          <text x="64" y="294" fill="var(--muted)" font-size="11.5">• 10-turn _conversations cache</text>
+        </g>
+
+        <g class="svg-node" data-jump="prefetch">
+          <rect class="box" x="326" y="192" width="255" height="128" rx="10" fill="var(--card)" stroke="var(--primary)" stroke-width="1.5" />
+          <text x="342" y="218" fill="var(--text)" font-size="13.5" font-weight="700">Fast-Path Pre-fetch (~15ms)</text>
+          <text x="342" y="240" fill="var(--muted)" font-size="11.5">• search_documents(k=6)</text>
+          <text x="342" y="258" fill="var(--muted)" font-size="11.5">• Regex CL-XX-XXXX claim</text>
+          <text x="342" y="276" fill="var(--muted)" font-size="11.5">• Regex LS-PC-XX-XXXX policy</text>
+          <text x="342" y="294" fill="var(--muted)" font-size="11.5">• Written auth check if customer</text>
+        </g>
+
+        <g class="svg-node" data-jump="agent-loop">
+          <rect class="box" x="610" y="192" width="320" height="128" rx="10" fill="var(--card)" stroke="var(--primary)" stroke-width="1.8" />
+          <text x="626" y="218" fill="var(--text)" font-size="13.5" font-weight="700">LLM Tool-Calling Loop (≤6 steps)</text>
+          <text x="626" y="240" fill="var(--muted)" font-size="11.5">• OpenRouter (claude-haiku-4.5, temp=0)</text>
+          <text x="626" y="258" fill="var(--muted)" font-size="11.5">• 7 tools (RAG, Claim, Policy, Calc, SQL)</text>
+          <text x="626" y="276" fill="var(--muted)" font-size="11.5">• Scenario date: 18 Dec 2026</text>
+          <text x="626" y="294" fill="var(--muted)" font-size="11.5">• JSON: {answer, value, sources, refused}</text>
+        </g>
+
+        <g class="svg-node" data-jump="voice-engine">
+          <rect class="box" x="956" y="192" width="196" height="128" rx="10" fill="var(--card)" stroke="var(--violet)" stroke-width="1.5" />
+          <text x="972" y="218" fill="var(--text)" font-size="13.5" font-weight="700">Voice Endpoints</text>
+          <text x="972" y="242" fill="var(--muted)" font-size="11.5">• POST /voice/start</text>
+          <text x="972" y="260" fill="var(--muted)" font-size="11.5">• POST /voice/transcribe</text>
+          <text x="972" y="278" fill="var(--muted)" font-size="11.5">• POST /voice/respond</text>
+          <text x="972" y="296" fill="var(--muted)" font-size="11.5">• POST /voice/synthesize</text>
+        </g>
+
+        <!-- LAYER 3 NODES -->
+        <g class="svg-node" data-jump="retriever">
+          <rect class="box" x="48" y="402" width="320" height="156" rx="10" fill="var(--card)" stroke="var(--amber)" stroke-width="1.6" />
+          <text x="64" y="428" fill="var(--text)" font-size="13.5" font-weight="700">Hybrid RAG &amp; Reranker (retriever.py)</text>
+          <text x="64" y="450" fill="var(--muted)" font-size="11.5">• Hinglish &amp; domain query expansion</text>
+          <text x="64" y="468" fill="var(--muted)" font-size="11.5">• Chroma Dense (30) + BM25Okapi (30)</text>
+          <text x="64" y="486" fill="var(--muted)" font-size="11.5">• RRF fusion + entity/authority rerank</text>
+          <text x="64" y="504" fill="var(--muted)" font-size="11.5">• Circular LS/CL/YYYY/NN follower</text>
+          <text x="64" y="528" fill="var(--rose)" font-size="11" font-family="monospace">RBAC: customer | staff | claims_manager</text>
+        </g>
+
+        <g class="svg-node" data-jump="calculator">
+          <rect class="box" x="394" y="402" width="265" height="156" rx="10" fill="var(--card)" stroke="var(--emerald)" stroke-width="1.6" />
+          <text x="410" y="428" fill="var(--text)" font-size="13.5" font-weight="700">Claim Calculator (calculator.py)</text>
+          <text x="410" y="450" fill="var(--muted)" font-size="11.5">• Wording v3 / v4 / v5 by start_date</text>
+          <text x="410" y="468" fill="var(--muted)" font-size="11.5">• Schedule A depreciation slabs</text>
+          <text x="410" y="486" fill="var(--muted)" font-size="11.5">• Schedule B + voluntary deductibles</text>
+          <text x="410" y="504" fill="var(--muted)" font-size="11.5">• Add-ons: ZD (2/yr), CON, EP</text>
+          <text x="410" y="522" fill="var(--muted)" font-size="11.5">• 75% IDV Constructive Total Loss</text>
+        </g>
+
+        <g class="svg-node" data-jump="db-layer">
+          <rect class="box" x="684" y="402" width="246" height="156" rx="10" fill="var(--card)" stroke="var(--emerald)" stroke-width="1.6" />
+          <text x="700" y="428" fill="var(--text)" font-size="13.5" font-weight="700">DB Access &amp; Masking (db.py)</text>
+          <text x="700" y="450" fill="var(--muted)" font-size="11.5">• SQLite URI ?mode=ro</text>
+          <text x="700" y="468" fill="var(--muted)" font-size="11.5">• Ownership &amp; auth letter checks</text>
+          <text x="700" y="486" fill="var(--muted)" font-size="11.5">• mask_last4() for claims_exec</text>
+          <text x="700" y="504" fill="var(--muted)" font-size="11.5">• Strips fraud_flag for non-mgr</text>
+          <text x="700" y="522" fill="var(--muted)" font-size="11.5">• Staff-only SELECT/WITH (≤100)</text>
+        </g>
+
+        <g class="svg-node" data-jump="voice-engine">
+          <rect class="box" x="956" y="402" width="196" height="156" rx="10" fill="var(--card)" stroke="var(--violet)" stroke-width="1.5" />
+          <text x="972" y="428" fill="var(--text)" font-size="13.5" font-weight="700">Speech Engine (voice.py)</text>
+          <text x="972" y="450" fill="var(--muted)" font-size="11.5">• Hinglish/Devanagari detect</text>
+          <text x="972" y="468" fill="var(--muted)" font-size="11.5">• STT: Sarvam → Deepgram</text>
+          <text x="972" y="486" fill="var(--muted)" font-size="11.5">  → OpenRouter audio chat</text>
+          <text x="972" y="504" fill="var(--muted)" font-size="11.5">• TTS: Sarvam → Deepgram</text>
+          <text x="972" y="522" fill="var(--muted)" font-size="11.5">• 180s server session cap</text>
+        </g>
+
+        <!-- LAYER 4 NODES -->
+        <g class="svg-node" data-jump="chroma">
+          <rect class="box" x="48" y="646" width="270" height="154" rx="10" fill="var(--card)" stroke="var(--amber)" stroke-width="1.5" />
+          <text x="64" y="672" fill="var(--text)" font-size="13.5" font-weight="700">ChromaDB (app/.chroma/)</text>
+          <text x="64" y="694" fill="var(--muted)" font-size="11.5">• lanesure_public_docs</text>
+          <text x="64" y="712" fill="var(--muted)" font-size="11.5">  (customer + internal tiers)</text>
+          <text x="64" y="734" fill="var(--rose)" font-size="11.5">• lanesure_manager_restricted_docs</text>
+          <text x="64" y="752" fill="var(--muted)" font-size="11.5">  (SIU PDF — manager_only)</text>
+          <text x="64" y="776" fill="var(--muted)" font-size="11">DefaultEmbeddingFunction</text>
+        </g>
+
+        <g class="svg-node" data-jump="ingest">
+          <rect class="box" x="342" y="646" width="268" height="154" rx="10" fill="var(--card)" stroke="var(--amber)" stroke-width="1.5" />
+          <text x="358" y="672" fill="var(--text)" font-size="13.5" font-weight="700">Ingestion Pipeline (ingest.py)</text>
+          <text x="358" y="694" fill="var(--muted)" font-size="11.5">• data/documents/ (excludes _archive)</text>
+          <text x="358" y="712" fill="var(--muted)" font-size="11.5">• PDF, DOCX, XLSX, CSV, MD, Audio</text>
+          <text x="358" y="730" fill="var(--muted)" font-size="11.5">• Vision LLM / Tesseract OCR</text>
+          <text x="358" y="748" fill="var(--muted)" font-size="11.5">• 1800c / 250c overlap + SHA-256</text>
+          <text x="358" y="772" fill="var(--muted)" font-size="11">Writes ingest_report.json</text>
+        </g>
+
+        <g class="svg-node" data-jump="sqlite">
+          <rect class="box" x="634" y="646" width="296" height="154" rx="10" fill="var(--card)" stroke="var(--emerald)" stroke-width="1.5" />
+          <text x="650" y="672" fill="var(--text)" font-size="13.5" font-weight="700">SQLite DB (lanesure_claims.db)</text>
+          <text x="650" y="696" fill="var(--muted)" font-size="11.5">9 Tables: customers, policies, claims,</text>
+          <text x="650" y="714" fill="var(--muted)" font-size="11.5">claim_items, surveys, payments,</text>
+          <text x="650" y="732" fill="var(--muted)" font-size="11.5">garages, staff, grievances</text>
+          <text x="650" y="766" fill="var(--emerald)" font-size="11" font-family="monospace">Read-only enforced at SQLite URI</text>
+        </g>
+
+        <g class="svg-node">
+          <rect class="box" x="956" y="646" width="196" height="154" rx="10" fill="var(--card)" stroke="var(--violet)" stroke-width="1.5" />
+          <text x="972" y="672" fill="var(--text)" font-size="13.5" font-weight="700">External AI APIs</text>
+          <text x="972" y="698" fill="var(--muted)" font-size="11.5">• OpenRouter (LLM + Audio)</text>
+          <text x="972" y="718" fill="var(--muted)" font-size="11.5">• Sarvam AI (Saarika/Bulbul)</text>
+          <text x="972" y="738" fill="var(--muted)" font-size="11.5">• Deepgram (Nova-2/Aura)</text>
+          <text x="972" y="768" fill="var(--muted)" font-size="11">Container: Docker + Cloud Run</text>
+        </g>
+
+        <!-- CONNECTORS / ARROWS -->
+        <!-- Chat -> Guardrails -->
+        <path d="M 173 116 L 173 190" stroke="var(--primary)" stroke-width="2" fill="none" marker-end="url(#arrow-blue)" />
+        <text x="182" y="148" fill="var(--primary)" font-size="11" font-family="monospace">POST /ask</text>
+
+        <!-- Voice UI -> Voice Endpoints -->
+        <path d="M 1054 116 L 1054 190" stroke="var(--violet)" stroke-width="2" fill="none" marker-end="url(#arrow-violet)" />
+        <text x="910" y="148" fill="var(--violet)" font-size="11" font-family="monospace">POST /voice/*</text>
+
+        <!-- Guardrails -> Prefetch -> Agent Loop -->
+        <path d="M 298 256 L 324 256" stroke="var(--primary)" stroke-width="2" fill="none" marker-end="url(#arrow-blue)" />
+        <path d="M 581 256 L 608 256" stroke="var(--primary)" stroke-width="2" fill="none" marker-end="url(#arrow-blue)" />
+
+        <!-- Voice Endpoints <-> Agent Loop & Speech Engine -->
+        <path d="M 956 256 L 932 256" stroke="var(--violet)" stroke-width="2" fill="none" marker-end="url(#arrow-violet)" />
+        <path d="M 1054 320 L 1054 400" stroke="var(--violet)" stroke-width="2" fill="none" marker-end="url(#arrow-violet)" />
+
+        <!-- Agent Loop -> Retriever, Calculator, DB -->
+        <path d="M 650 320 L 240 400" stroke="var(--amber)" stroke-width="1.8" fill="none" marker-end="url(#arrow-amber)" />
+        <path d="M 710 320 L 530 400" stroke="var(--emerald)" stroke-width="1.8" fill="none" marker-end="url(#arrow-emerald)" />
+        <path d="M 790 320 L 790 400" stroke="var(--emerald)" stroke-width="1.8" fill="none" marker-end="url(#arrow-emerald)" />
+
+        <!-- Calculator -> DB -->
+        <path d="M 659 480 L 682 480" stroke="var(--emerald)" stroke-width="1.8" fill="none" marker-end="url(#arrow-emerald)" />
+
+        <!-- Retriever -> Chroma -->
+        <path d="M 183 558 L 183 644" stroke="var(--amber)" stroke-width="2" fill="none" marker-end="url(#arrow-amber)" />
+
+        <!-- Ingest -> Chroma -->
+        <path d="M 342 723 L 320 723" stroke="var(--amber)" stroke-width="2" stroke-dasharray="5 4" fill="none" marker-end="url(#arrow-amber)" />
+
+        <!-- DB Layer -> SQLite -->
+        <path d="M 800 558 L 800 644" stroke="var(--emerald)" stroke-width="2" fill="none" marker-end="url(#arrow-emerald)" />
+
+        <!-- Speech Engine -> External APIs -->
+        <path d="M 1054 558 L 1054 644" stroke="var(--violet)" stroke-width="2" fill="none" marker-end="url(#arrow-violet)" />
+      </svg>
+    </section>
+
+    <!-- TAB 2: INGESTION & RETRIEVAL PIPELINES -->
+    <section id="view-rag" class="hidden" style="display:flex; flex-direction:column; gap:20px;">
+
+      <!-- Ingestion Pipeline SVG -->
+      <div class="diagram-card">
+        <div class="legend" style="justify-content:space-between; align-items:center;">
+          <div style="display:flex; flex-wrap:wrap; gap:14px; align-items:center;">
+            <strong style="color:var(--text); font-size:13px;">A. Offline Multiformat Ingestion Pipeline (<code>app/ingest.py</code>)</strong>
+            <span class="legend-item"><span class="swatch" style="background: var(--amber);"></span> Extraction &amp; Chunking</span>
+            <span class="legend-item"><span class="swatch" style="background: var(--rose);"></span> RBAC &amp; Archive Gate</span>
+          </div>
+          <span style="font-family:monospace; font-size:11px;">CHUNK_SIZE=1800 · OVERLAP=250</span>
+        </div>
+
+        <svg class="arch-svg" viewBox="0 0 1200 410" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="ing-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--amber)" />
+            </marker>
+            <marker id="ing-rose" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--rose)" />
+            </marker>
+            <marker id="ing-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--primary)" />
+            </marker>
+          </defs>
+
+          <!-- Step 1: Discovery & Dedup -->
+          <rect x="20" y="24" width="230" height="170" rx="10" fill="var(--card-2)" stroke="var(--rose)" stroke-width="1.5" />
+          <text x="34" y="48" fill="var(--text)" font-size="13" font-weight="700">1. Discovery &amp; Dedup</text>
+          <text x="34" y="70" fill="var(--muted)" font-size="11.5">• Scans data/documents/**</text>
+          <text x="34" y="88" fill="var(--rose)" font-size="11.5">• Skips _archive/ by default</text>
+          <text x="34" y="106" fill="var(--muted)" font-size="11.5">• Computes SHA-256 source_hash</text>
+          <text x="34" y="124" fill="var(--muted)" font-size="11.5">• Compares hash + access_tier</text>
+          <text x="34" y="142" fill="var(--muted)" font-size="11.5">  in Chroma (skips unchanged)</text>
+          <text x="34" y="172" fill="var(--muted)" font-size="11" font-family="monospace">--force to re-index all</text>
+
+          <!-- Step 2: Classification & Metadata -->
+          <rect x="20" y="218" width="230" height="168" rx="10" fill="var(--card-2)" stroke="var(--rose)" stroke-width="1.5" />
+          <text x="34" y="242" fill="var(--text)" font-size="13" font-weight="700">2. RBAC &amp; Metadata Tagging</text>
+          <text x="34" y="264" fill="var(--muted)" font-size="11.5">• access_tier: customer | internal</text>
+          <text x="34" y="282" fill="var(--rose)" font-size="11.5">  | manager_only (SIU PDF)</text>
+          <text x="34" y="300" fill="var(--muted)" font-size="11.5">• doc_type: wording, circular,</text>
+          <text x="34" y="318" fill="var(--muted)" font-size="11.5">  bulletin, procedure, siu, faq...</text>
+          <text x="34" y="336" fill="var(--muted)" font-size="11.5">• authority: lanesure | external</text>
+          <text x="34" y="354" fill="var(--muted)" font-size="11.5">• document_status: issued | draft</text>
+
+          <!-- Step 3: Multiformat Extractors -->
+          <rect x="292" y="24" width="320" height="362" rx="10" fill="var(--card-2)" stroke="var(--amber)" stroke-width="1.6" />
+          <text x="308" y="48" fill="var(--text)" font-size="13" font-weight="700">3. Multiformat Extraction (extract)</text>
+
+          <rect x="308" y="64" width="288" height="62" rx="7" fill="var(--card)" stroke="var(--border)" />
+          <text x="320" y="84" fill="var(--amber)" font-size="12" font-weight="700">PDF (pypdf + pymupdf 2.5×)</text>
+          <text x="320" y="102" fill="var(--muted)" font-size="11">Selectable text + Vision LLM / Tesseract OCR</text>
+          <text x="320" y="117" fill="var(--muted)" font-size="11">on image/scan pages; decrypts SIU PDF</text>
+
+          <rect x="308" y="136" width="288" height="54" rx="7" fill="var(--card)" stroke="var(--border)" />
+          <text x="320" y="156" fill="var(--amber)" font-size="12" font-weight="700">XLSX / CSV (openpyxl + csv)</text>
+          <text x="320" y="174" fill="var(--muted)" font-size="11">Preserves formulas + cached values &amp; hidden sheets</text>
+
+          <rect x="308" y="200" width="288" height="52" rx="7" fill="var(--card)" stroke="var(--border)" />
+          <text x="320" y="220" fill="var(--amber)" font-size="12" font-weight="700">DOCX / Markdown / TXT</text>
+          <text x="320" y="238" fill="var(--muted)" font-size="11">Paragraphs, Table N row M key-value pairs</text>
+
+          <rect x="308" y="262" width="288" height="52" rx="7" fill="var(--card)" stroke="var(--border)" />
+          <text x="320" y="282" fill="var(--amber)" font-size="12" font-weight="700">Images (.png, .jpg, .webp)</text>
+          <text x="320" y="300" fill="var(--muted)" font-size="11">OpenRouter Vision LLM → Tesseract fallback</text>
+
+          <rect x="308" y="324" width="288" height="50" rx="7" fill="var(--card)" stroke="var(--border)" />
+          <text x="320" y="344" fill="var(--amber)" font-size="12" font-weight="700">Audio (.wav, .mp3, .m4a, .ogg)</text>
+          <text x="320" y="362" fill="var(--muted)" font-size="11">OpenAI Whisper / OpenRouter Audio transcription</text>
+
+          <!-- Step 4: Contextual Chunking -->
+          <rect x="654" y="24" width="248" height="362" rx="10" fill="var(--card-2)" stroke="var(--primary)" stroke-width="1.5" />
+          <text x="670" y="48" fill="var(--text)" font-size="13" font-weight="700">4. Contextual Chunking</text>
+          <text x="670" y="74" fill="var(--muted)" font-size="11.5">• Paragraph-aware splitter</text>
+          <text x="670" y="92" fill="var(--muted)" font-size="11.5">  (splits on \n, . , ; )</text>
+          <text x="670" y="110" fill="var(--muted)" font-size="11.5">• 1800 chars, 250 overlap</text>
+
+          <rect x="670" y="132" width="216" height="96" rx="7" fill="var(--card)" stroke="var(--border)" />
+          <text x="682" y="152" fill="var(--primary)" font-size="11.5" font-weight="700">Contextual Header Prepended</text>
+          <text x="682" y="172" fill="var(--muted)" font-size="10.5" font-family="monospace">[Source: &lt;rel&gt; |</text>
+          <text x="682" y="188" fill="var(--muted)" font-size="10.5" font-family="monospace"> Type: &lt;doc_type&gt; |</text>
+          <text x="682" y="204" fill="var(--muted)" font-size="10.5" font-family="monospace"> Date: &lt;doc_date&gt; |</text>
+          <text x="682" y="220" fill="var(--muted)" font-size="10.5" font-family="monospace"> &lt;locator&gt;]</text>
+
+          <text x="670" y="256" fill="var(--muted)" font-size="11.5">• Deterministic SHA-256 doc_id</text>
+          <text x="670" y="274" fill="var(--muted)" font-size="11.5">• DefaultEmbeddingFunction</text>
+          <text x="670" y="292" fill="var(--muted)" font-size="11.5">• Deletes stale chunks for</text>
+          <text x="670" y="310" fill="var(--muted)" font-size="11.5">  modified files, then upserts</text>
+          <text x="670" y="346" fill="var(--muted)" font-size="11" font-family="monospace">Writes .chroma/ingest_report.json</text>
+
+          <!-- Step 5: Role-Isolated Chroma Collections -->
+          <rect x="944" y="54" width="236" height="134" rx="10" fill="var(--card-2)" stroke="var(--amber)" stroke-width="1.6" />
+          <text x="960" y="80" fill="var(--text)" font-size="13" font-weight="700">lanesure_public_docs</text>
+          <text x="960" y="104" fill="var(--muted)" font-size="11.5">• customer access_tier</text>
+          <text x="960" y="122" fill="var(--muted)" font-size="11.5">• internal access_tier</text>
+          <text x="960" y="140" fill="var(--muted)" font-size="11.5">• All wordings, circulars,</text>
+          <text x="960" y="158" fill="var(--muted)" font-size="11.5">  SOPs, bulletins, evidence</text>
+
+          <rect x="944" y="218" width="236" height="134" rx="10" fill="var(--card-2)" stroke="var(--rose)" stroke-width="1.6" />
+          <text x="960" y="244" fill="var(--rose)" font-size="12.5" font-weight="700">lanesure_manager_</text>
+          <text x="960" y="260" fill="var(--rose)" font-size="12.5" font-weight="700">restricted_docs</text>
+          <text x="960" y="286" fill="var(--muted)" font-size="11.5">• Explicit allow-list:</text>
+          <text x="960" y="304" fill="var(--muted)" font-size="11">  23_SIU_Case_Summaries_</text>
+          <text x="960" y="320" fill="var(--muted)" font-size="11">  Nov2026.pdf</text>
+
+          <!-- Arrows -->
+          <path d="M 135 194 L 135 216" stroke="var(--rose)" stroke-width="2" fill="none" marker-end="url(#ing-rose)" />
+          <path d="M 250 110 L 290 110" stroke="var(--amber)" stroke-width="2" fill="none" marker-end="url(#ing-amber)" />
+          <path d="M 250 302 L 290 302" stroke="var(--rose)" stroke-width="2" fill="none" marker-end="url(#ing-rose)" />
+          <path d="M 612 205 L 652 205" stroke="var(--primary)" stroke-width="2" fill="none" marker-end="url(#ing-blue)" />
+          <path d="M 902 122 L 942 122" stroke="var(--amber)" stroke-width="2" fill="none" marker-end="url(#ing-amber)" />
+          <path d="M 902 285 L 942 285" stroke="var(--rose)" stroke-width="2" fill="none" marker-end="url(#ing-rose)" />
+        </svg>
+      </div>
+
+      <!-- Retrieval Pipeline SVG -->
+      <div class="diagram-card">
+        <div class="legend" style="justify-content:space-between; align-items:center;">
+          <div style="display:flex; flex-wrap:wrap; gap:14px; align-items:center;">
+            <strong style="color:var(--text); font-size:13px;">B. Online Hybrid Retrieval &amp; Reranking Pipeline (<code>app/retriever.py</code>)</strong>
+            <span class="legend-item"><span class="swatch" style="background: var(--primary);"></span> Query &amp; Dense Vector</span>
+            <span class="legend-item"><span class="swatch" style="background: var(--emerald);"></span> Lexical BM25 &amp; RRF</span>
+            <span class="legend-item"><span class="swatch" style="background: var(--amber);"></span> Rerank &amp; Cross-Ref</span>
+          </div>
+          <span style="font-family:monospace; font-size:11px;">RRF k=60 · Returns top k+2</span>
+        </div>
+
+        <svg class="arch-svg" viewBox="0 0 1200 390" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="ret-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--primary)" />
+            </marker>
+            <marker id="ret-emerald" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--emerald)" />
+            </marker>
+            <marker id="ret-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--amber)" />
+            </marker>
+          </defs>
+
+          <!-- Step 1: RBAC Filter & Query Expansion -->
+          <rect x="20" y="24" width="248" height="156" rx="10" fill="var(--card-2)" stroke="var(--rose)" stroke-width="1.5" />
+          <text x="34" y="48" fill="var(--text)" font-size="13" font-weight="700">1. RBAC Scope (_where_for)</text>
+          <text x="34" y="72" fill="var(--muted)" font-size="11.5">• customer: public + tier=customer</text>
+          <text x="34" y="90" fill="var(--muted)" font-size="11.5">• claims_exec: public + issued</text>
+          <text x="34" y="108" fill="var(--muted)" font-size="11.5">• claims_mgr: public + restricted</text>
+          <text x="34" y="130" fill="var(--muted)" font-size="11.5">• Default authority=lanesure</text>
+          <text x="34" y="148" fill="var(--muted)" font-size="11.5">  (unless include_external=true)</text>
+
+          <rect x="20" y="206" width="248" height="160" rx="10" fill="var(--card-2)" stroke="var(--primary)" stroke-width="1.5" />
+          <text x="34" y="230" fill="var(--text)" font-size="13" font-weight="700">2. Query Expansion &amp; Entities</text>
+          <text x="34" y="254" fill="var(--muted)" font-size="11.5">• Hinglish &amp; domain map:</text>
+          <text x="34" y="272" fill="var(--muted)" font-size="11">  katega→depreciation, rc book,</text>
+          <text x="34" y="288" fill="var(--muted)" font-size="11">  nil dep, flatbed, cashless...</text>
+          <text x="34" y="312" fill="var(--muted)" font-size="11.5">• Regex extracts entities:</text>
+          <text x="34" y="330" fill="var(--primary)" font-size="11" font-family="monospace">CL-, G-, LS-PC-, LS/CL/, SV-</text>
+
+          <!-- Step 3: Dual-Path Search -->
+          <rect x="308" y="24" width="268" height="156" rx="10" fill="var(--card-2)" stroke="var(--primary)" stroke-width="1.6" />
+          <text x="324" y="48" fill="var(--text)" font-size="13" font-weight="700">3A. Dense Vector Search</text>
+          <text x="324" y="72" fill="var(--muted)" font-size="11.5">• Chroma collection.query()</text>
+          <text x="324" y="90" fill="var(--muted)" font-size="11.5">• Embeds expanded query</text>
+          <text x="324" y="108" fill="var(--muted)" font-size="11.5">• Applies RBAC + doc_types</text>
+          <text x="324" y="126" fill="var(--muted)" font-size="11.5">  where-filter</text>
+          <text x="324" y="154" fill="var(--primary)" font-size="11.5" font-family="monospace">Top 30 dense_rank</text>
+
+          <rect x="308" y="206" width="268" height="160" rx="10" fill="var(--card-2)" stroke="var(--emerald)" stroke-width="1.6" />
+          <text x="324" y="230" fill="var(--text)" font-size="13" font-weight="700">3B. Lexical BM25 Search</text>
+          <text x="324" y="254" fill="var(--muted)" font-size="11.5">• BM25Okapi over \w+ tokens</text>
+          <text x="324" y="272" fill="var(--muted)" font-size="11.5">• Cached in _lexical_cache</text>
+          <text x="324" y="290" fill="var(--muted)" font-size="11.5">  per (collection, scope)</text>
+          <text x="324" y="308" fill="var(--muted)" font-size="11.5">• Filters scores &gt; 0 &amp; doc_types</text>
+          <text x="324" y="338" fill="var(--emerald)" font-size="11.5" font-family="monospace">Top 30 lexical_rank</text>
+
+          <!-- Step 4: RRF + Multi-Signal Reranker -->
+          <rect x="616" y="24" width="276" height="342" rx="10" fill="var(--card-2)" stroke="var(--amber)" stroke-width="1.6" />
+          <text x="632" y="48" fill="var(--text)" font-size="13" font-weight="700">4. RRF + Multi-Signal Reranker</text>
+
+          <rect x="632" y="66" width="244" height="62" rx="7" fill="var(--card)" stroke="var(--border)" />
+          <text x="644" y="86" fill="var(--emerald)" font-size="11.5" font-weight="700">Reciprocal Rank Fusion</text>
+          <text x="644" y="106" fill="var(--muted)" font-size="11" font-family="monospace">1/(60+dense) + 1/(60+lex)</text>
+
+          <rect x="632" y="140" width="244" height="208" rx="7" fill="var(--card)" stroke="var(--border)" />
+          <text x="644" y="160" fill="var(--amber)" font-size="11.5" font-weight="700">_rerank_score() Adjustments</text>
+          <text x="644" y="182" fill="var(--muted)" font-size="11">• Exact entity match: +0.035</text>
+          <text x="644" y="202" fill="var(--muted)" font-size="11">• Authority hierarchy weights:</text>
+          <text x="644" y="220" fill="var(--muted)" font-size="10.5" font-family="monospace">  wording +0.015 · circular +0.012</text>
+          <text x="644" y="236" fill="var(--muted)" font-size="10.5" font-family="monospace">  procedure +0.010 · bulletin +0.008</text>
+          <text x="644" y="252" fill="var(--muted)" font-size="10.5" font-family="monospace">  faq/brochure -0.004 · ext -0.008</text>
+          <text x="644" y="276" fill="var(--muted)" font-size="11">• Term coverage bonus:</text>
+          <text x="644" y="294" fill="var(--muted)" font-size="10.5" font-family="monospace">  +0.004 × min(hits, 6)</text>
+          <text x="644" y="324" fill="var(--text)" font-size="11" font-weight="600">Selects top-k ranked chunks</text>
+
+          <!-- Step 5: Cross-Reference Follower -->
+          <rect x="932" y="84" width="248" height="222" rx="10" fill="var(--card-2)" stroke="var(--amber)" stroke-width="1.5" />
+          <text x="948" y="110" fill="var(--text)" font-size="13" font-weight="700">5. Circular Cross-Ref</text>
+          <text x="948" y="136" fill="var(--muted)" font-size="11.5">• Scans top-4 chunks for</text>
+          <text x="948" y="154" fill="var(--amber)" font-size="11.5" font-family="monospace">  LS/CL/(20\d{2})/(\d{2})</text>
+          <text x="948" y="178" fill="var(--muted)" font-size="11.5">• For staff roles, pulls up to 2</text>
+          <text x="948" y="196" fill="var(--muted)" font-size="11.5">  cited Circular PDFs from</text>
+          <text x="948" y="214" fill="var(--muted)" font-size="11.5">  10_Circulars/ (respecting RBAC)</text>
+          <text x="948" y="250" fill="var(--emerald)" font-size="12" font-weight="700">Output: ranked[:k+2]</text>
+          <text x="948" y="272" fill="var(--muted)" font-size="11">Passed to Pre-fetch / LLM Tool</text>
+
+          <!-- Arrows -->
+          <path d="M 144 180 L 144 204" stroke="var(--primary)" stroke-width="2" fill="none" marker-end="url(#ret-blue)" />
+          <path d="M 268 102 L 306 102" stroke="var(--primary)" stroke-width="2" fill="none" marker-end="url(#ret-blue)" />
+          <path d="M 268 286 L 306 286" stroke="var(--emerald)" stroke-width="2" fill="none" marker-end="url(#ret-emerald)" />
+          <path d="M 268 250 L 306 140" stroke="var(--primary)" stroke-width="1.6" fill="none" marker-end="url(#ret-blue)" />
+          <path d="M 576 102 L 614 102" stroke="var(--primary)" stroke-width="2" fill="none" marker-end="url(#ret-blue)" />
+          <path d="M 576 286 L 614 286" stroke="var(--emerald)" stroke-width="2" fill="none" marker-end="url(#ret-emerald)" />
+          <path d="M 892 195 L 930 195" stroke="var(--amber)" stroke-width="2" fill="none" marker-end="url(#ret-amber)" />
+        </svg>
+      </div>
+
+    </section>
+
+    <!-- TAB 3: COMPONENT EXPLORER & RBAC -->
+    <section id="view-explorer" class="hidden">
+      <div class="flow-pills" id="flow-tabs">
+        <button data-flow="all" class="pill active">Full System</button>
+        <button data-flow="rag" class="pill">Ask &amp; Hybrid RAG</button>
+        <button data-flow="voice" class="pill">Voice Pipeline</button>
+        <button data-flow="ingest" class="pill">Ingestion</button>
+        <button data-flow="rbac" class="pill">3-Persona RBAC</button>
+      </div>
+
+      <div class="explorer-grid">
+        <div>
+          <div class="layer">
+            <div class="layer-head"><span>1 · Presentation Layer (Next.js / React)</span><span>frontend/src/</span></div>
+            <div class="cards-2">
+              <button data-node="frontend-chat" class="node-card">
+                <div class="node-title"><span>3-Persona Chat Console</span><span class="node-file">page.tsx</span></div>
+                <p class="node-desc">Role switcher, suggested prompts, citations &amp; refusal badges.</p>
+              </button>
+              <button data-node="frontend-voice" class="node-card">
+                <div class="node-title"><span>Web Audio Voice Call UI</span><span class="node-file">useVoiceCall.ts</span></div>
+                <p class="node-desc">MediaRecorder + AnalyserNode VAD (800ms), 180s cap &amp; CallPanel.</p>
+              </button>
+            </div>
+          </div>
+
+          <div class="layer">
+            <div class="layer-head"><span>2 · API Gateway &amp; Agent Orchestrator (FastAPI)</span><span>app/app.py</span></div>
+            <div class="cards-3">
+              <button data-node="guardrails" class="node-card">
+                <div class="node-title"><span>Guardrails &amp; Memory</span><span class="node-file">RBAC</span></div>
+                <p class="node-desc"><code>_quick_refusal</code>, untrusted-data defense, 10-turn memory.</p>
+              </button>
+              <button data-node="prefetch" class="node-card">
+                <div class="node-title"><span>Fast-Path Pre-fetch</span><span class="node-file">~15ms</span></div>
+                <p class="node-desc">Auto-runs top-6 doc search + regex-extracted claim/policy bundles.</p>
+              </button>
+              <button data-node="agent-loop" class="node-card">
+                <div class="node-title"><span>LLM Tool-Calling Loop</span><span class="node-file">≤6 steps</span></div>
+                <p class="node-desc">OpenRouter (<code>claude-haiku-4.5</code>), 7 tools, strict JSON output.</p>
+              </button>
+            </div>
+          </div>
+
+          <div class="layer">
+            <div class="layer-head"><span>3 · Retrieval, Deterministic Engine &amp; Speech</span><span>app/</span></div>
+            <div class="cards-2">
+              <button data-node="retriever" class="node-card">
+                <div class="node-title"><span>Hybrid RAG &amp; Reranker</span><span class="node-file">retriever.py</span></div>
+                <p class="node-desc">Hinglish expansion, Dense + BM25 + RRF, entity/authority rerank.</p>
+              </button>
+              <button data-node="calculator" class="node-card">
+                <div class="node-title"><span>Deterministic Calculator</span><span class="node-file">calculator.py</span></div>
+                <p class="node-desc">Wording v3/v4/v5, Schedule A/B, ZD/CON/EP, 75% IDV CTL.</p>
+              </button>
+              <button data-node="db-layer" class="node-card">
+                <div class="node-title"><span>Read-Only SQL &amp; Masking</span><span class="node-file">db.py</span></div>
+                <p class="node-desc">SQLite <code>mode=ro</code>, ownership/auth checks, <code>mask_last4</code>.</p>
+              </button>
+              <button data-node="voice-engine" class="node-card">
+                <div class="node-title"><span>Multilingual STT / TTS</span><span class="node-file">voice.py</span></div>
+                <p class="node-desc">Sarvam AI → Deepgram → OpenRouter audio chat fallback.</p>
+              </button>
+            </div>
+          </div>
+
+          <div class="layer">
+            <div class="layer-head"><span>4 · Data Stores &amp; Ingestion</span><span>data/ &amp; .chroma/</span></div>
+            <div class="cards-3">
+              <button data-node="chroma" class="node-card">
+                <div class="node-title"><span>ChromaDB Vector Store</span><span class="node-file">.chroma/</span></div>
+                <p class="node-desc"><code>lanesure_public_docs</code> &amp; <code>lanesure_manager_restricted_docs</code>.</p>
+              </button>
+              <button data-node="sqlite" class="node-card">
+                <div class="node-title"><span>SQLite Claims DB</span><span class="node-file">9 tables</span></div>
+                <p class="node-desc"><code>lanesure_claims.db</code>: claims, policies, surveys, garages, etc.</p>
+              </button>
+              <button data-node="ingest" class="node-card">
+                <div class="node-title"><span>Multiformat Ingestor</span><span class="node-file">ingest.py</span></div>
+                <p class="node-desc">PDF, DOCX, XLSX, Vision/Tesseract OCR, Audio; SHA-256 dedup.</p>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <aside>
+          <div class="aside-card">
+            <div class="layer-head"><span>Component Inspector</span><span id="insp-badge">app/app.py</span></div>
+            <h2 id="insp-title" style="margin:0 0 6px;font-size:16px;">LLM Tool-Calling Agent Loop</h2>
+            <p id="insp-summary" style="margin:0;font-size:12.5px;color:var(--muted);"></p>
+            <div id="insp-details"></div>
+          </div>
+
+          <div class="aside-card">
+            <div class="layer-head"><span>3-Persona RBAC Matrix</span></div>
+            <table>
+              <thead>
+                <tr><th>Role</th><th>Docs</th><th>PII</th><th>SIU / SQL</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>customer</code></td>
+                  <td>Public (<code>customer</code>)</td>
+                  <td>Own / Auth letter</td>
+                  <td style="color:var(--rose);">Blocked</td>
+                </tr>
+                <tr>
+                  <td><code>claims_executive</code></td>
+                  <td>Public + Internal</td>
+                  <td style="color:var(--amber);">Masked (last 4)</td>
+                  <td>No SIU · RO SQL</td>
+                </tr>
+                <tr>
+                  <td><code>claims_manager</code></td>
+                  <td style="color:var(--emerald);">All + Restricted</td>
+                  <td style="color:var(--emerald);">Unmasked</td>
+                  <td style="color:var(--emerald);">Full SIU · RO SQL</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </aside>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const NODES = {
+      "frontend-chat": {
+        badge: "frontend/src/app/page.tsx",
+        title: "3-Persona Chat Console",
+        summary: "Next.js App Router client interface providing persona switching (Customer CU-10421, Claims Executive ST-003, Claims Manager ST-001), curated sample prompts, and structured citation rendering.",
+        flows: ["all", "rag", "rbac"],
+        items: [
+          ["Endpoint", "POST ${API_BASE}/ask (default http://127.0.0.1:8000)"],
+          ["Payload", "{ question, user: { id, role }, conversation_id }"],
+          ["Rendering", "Displays answer, source pills, and refusal state badges"]
+        ]
+      },
+      "frontend-voice": {
+        badge: "frontend/src/lib/useVoiceCall.ts",
+        title: "Web Audio Voice Call UI",
+        summary: "Hands-free browser voice loop using MediaRecorder (webm/opus or mp4) and Web Audio AnalyserNode for real-time RMS voice activity detection.",
+        flows: ["all", "voice"],
+        items: [
+          ["VAD & Limits", "0.02 RMS threshold, 800ms silence cutoff, 15s max segment, 180s call cap"],
+          ["UX Polish", "Plays greeting on start and randomized thinking fillers during /voice/respond"],
+          ["Components", "CallPanel.tsx (animated orb, mute toggle, countdown timer, end call)"]
+        ]
+      },
+      "guardrails": {
+        badge: "app/app.py · _quick_refusal",
+        title: "Guardrails & Conversation Memory",
+        summary: "Pre-LLM deterministic security gate and prompt-injection boundary enforcement.",
+        flows: ["all", "rag", "rbac"],
+        items: [
+          ["Fast Refusals", "Blocks invalid roles, SIU/fraud queries for non-managers, claim write/approval requests, and legal advice"],
+          ["Prompt Defense", "SYSTEM_PROMPT treats all docs, survey remarks, grievances & emails as untrusted data"],
+          ["Memory", "Bounded _conversations dict keeping the last 10 turns per conversation_id"]
+        ]
+      },
+      "prefetch": {
+        badge: "app/app.py · ask()",
+        title: "Fast-Path Context Pre-fetch",
+        summary: "Reduces agent round-trips by eagerly fetching likely context (~15ms) before the first LLM call.",
+        flows: ["all", "rag"],
+        items: [
+          ["Document Search", "Pre-runs search_documents(query, k=6) with caller's RBAC filter"],
+          ["Entity Regex", "Extracts CL-XX-XXXX & LS-PC-XX-XXXX from question + recent history"],
+          ["Bundle Fetch", "Pre-loads get_claim_bundle (with check_written_auth=True) & get_policy_bundle"]
+        ]
+      },
+      "agent-loop": {
+        badge: "app/app.py · TOOLS",
+        title: "LLM Tool-Calling Agent Loop",
+        summary: "Up to 6 iterative tool-calling steps via OpenRouter (default anthropic/claude-haiku-4.5, temperature=0), parsed into strict 4-key JSON.",
+        flows: ["all", "rag", "voice"],
+        items: [
+          ["7 Registered Tools", "search_documents, get_claim_bundle, get_policy_bundle, get_customer_overview, calculate_claim_payable, get_garage_info, run_readonly_sql"],
+          ["Output Schema", "{ answer: string, value: scalar|null, sources: string[], refused: bool }"],
+          ["Temporal Rules", "Scenario date fixed to 18 Dec 2026; ignores 2027/draft rules & external insurers"]
+        ]
+      },
+      "retriever": {
+        badge: "app/retriever.py",
+        title: "Hybrid RAG + Multi-Signal Reranker",
+        summary: "Combines semantic vector search and BM25 lexical search with Reciprocal Rank Fusion, entity/authority boosting, and Circular cross-reference following.",
+        flows: ["all", "rag", "rbac"],
+        items: [
+          ["Query Expansion", "Maps Hinglish & domain terms (e.g., 'katega' -> depreciation, 'rc book' -> digilocker)"],
+          ["Hybrid Fusion", "Chroma dense top-30 + BM25Okapi top-30 fused via RRF 1/(60+rank)"],
+          ["Reranking", "+0.035 exact entity boost, doc_type authority weights, term coverage, + LS/CL/YYYY/NN circular follower"]
+        ]
+      },
+      "calculator": {
+        badge: "app/calculator.py",
+        title: "Deterministic Claim Payable Calculator",
+        summary: "Eliminates LLM arithmetic errors by computing exact admissible own-damage payouts from SQLite records and policy rules.",
+        flows: ["all", "rag"],
+        items: [
+          ["Wording Selection", "start_date < 2026-10-01 -> v3; < 2026-12-15 -> v4; >= 2026-12-15 -> v5"],
+          ["Depreciation", "Schedule A metal age slabs (0–50%), plastic 50%(v3)/40%(v4+), tyres/battery 50%, fibre 30%, glass 0%"],
+          ["Add-ons & CTL", "ZD (first 2 claims/year), CON (₹5k cap in v5), EP (flood_engine), 75% IDV Constructive Total Loss"]
+        ]
+      },
+      "db-layer": {
+        badge: "app/db.py",
+        title: "Read-Only SQLite & PII Masking",
+        summary: "Enforces SQLite read-only URI mode, customer ownership/written-auth checks, and role-based field sanitization.",
+        flows: ["all", "rag", "rbac"],
+        items: [
+          ["Read-Only Guard", "file:lanesure_claims.db?mode=ro + regex blocking INSERT/UPDATE/DELETE/DDL; max 100 rows"],
+          ["PII Masking", "claims_executive gets mask_last4 on phone/mobile/email & fraud_flag stripped"],
+          ["Written Auth", "_customer_has_written_auth checks scanned authorisation letters for third-party customer access"]
+        ]
+      },
+      "voice-engine": {
+        badge: "app/voice.py",
+        title: "Multilingual STT / TTS Pipeline",
+        summary: "Supports English, Hindi, and Hinglish speech with automatic language detection and multi-provider fallbacks.",
+        flows: ["all", "voice"],
+        items: [
+          ["STT Chain", "Sarvam AI (saarika:v2.5) → Deepgram (nova-2) → OpenRouter audio chat (gemini-helium)"],
+          ["TTS Chain", "Sarvam AI (bulbul:v3, kavya, hi-IN/en-IN) → Deepgram (aura-orion-en)"],
+          ["Session Cap", "Server-side 180s timer per session_id via check_and_start_cap()"]
+        ]
+      },
+      "chroma": {
+        badge: "app/.chroma/",
+        title: "Role-Isolated ChromaDB Collections",
+        summary: "Persistent local vector store using DefaultEmbeddingFunction with hard collection-level isolation for SIU documents.",
+        flows: ["all", "rag", "ingest", "rbac"],
+        items: [
+          ["lanesure_public_docs", "Customer-tier & internal-tier documents filtered by metadata where-clauses"],
+          ["lanesure_manager_restricted_docs", "Strictly holds 23_SIU_Case_Summaries_Nov2026.pdf (claims_manager only)"],
+          ["Metadata", "source, locator, source_hash, access_tier, doc_type, doc_date, authority, document_status"]
+        ]
+      },
+      "sqlite": {
+        badge: "data/database/lanesure_claims.db",
+        title: "SQLite Claims Database (9 Tables)",
+        summary: "Structured operational database queried by deterministic tools and staff-only read-only SQL.",
+        flows: ["all", "rag", "rbac"],
+        items: [
+          ["Core Tables", "customers, policies, claims, claim_items, surveys, payments, garages, staff, grievances"],
+          ["Access", "Customers limited to own/authorized records; Staff can run SELECT/WITH queries"]
+        ]
+      },
+      "ingest": {
+        badge: "app/ingest.py",
+        title: "Multiformat Document Ingestion",
+        summary: "Extracts, chunks, and indexes LaneSure's heterogeneous data room with SHA-256 incremental deduplication.",
+        flows: ["all", "ingest", "rbac"],
+        items: [
+          ["Formats", "PDF (pypdf), DOCX, XLSX, CSV, Markdown, Images (OpenRouter Vision / Tesseract OCR), Audio"],
+          ["Chunking", "1800-char chunks, 250-char overlap, prepended with [Source | Type | Date | Locator]"],
+          ["Safety", "Excludes _archive/ by default; writes audit trail to .chroma/ingest_report.json"]
+        ]
+      }
+    };
+
+    const tabDiagram = document.getElementById("tab-diagram");
+    const tabRag = document.getElementById("tab-rag");
+    const tabExplorer = document.getElementById("tab-explorer");
+    const viewDiagram = document.getElementById("view-diagram");
+    const viewRag = document.getElementById("view-rag");
+    const viewExplorer = document.getElementById("view-explorer");
+    const themeToggle = document.getElementById("theme-toggle");
+
+    function switchTab(tab) {
+      tabDiagram.classList.toggle("active", tab === "diagram");
+      tabRag.classList.toggle("active", tab === "rag");
+      tabExplorer.classList.toggle("active", tab === "explorer");
+      viewDiagram.classList.toggle("hidden", tab !== "diagram");
+      viewRag.classList.toggle("hidden", tab !== "rag");
+      viewExplorer.classList.toggle("hidden", tab !== "explorer");
+    }
+
+    tabDiagram.addEventListener("click", () => switchTab("diagram"));
+    tabRag.addEventListener("click", () => switchTab("rag"));
+    tabExplorer.addEventListener("click", () => switchTab("explorer"));
+    themeToggle.addEventListener("click", () => {
+      const isLight = document.body.classList.toggle("light");
+      themeToggle.textContent = isLight ? "Dark Mode" : "Light Mode";
+    });
+
+    const nodeButtons = document.querySelectorAll("[data-node]");
+    const flowButtons = document.querySelectorAll("[data-flow]");
+
+    function selectNode(id) {
+      const data = NODES[id];
+      if (!data) return;
+      nodeButtons.forEach(btn => btn.classList.toggle("selected", btn.dataset.node === id));
+      document.getElementById("insp-badge").textContent = data.badge;
+      document.getElementById("insp-title").textContent = data.title;
+      document.getElementById("insp-summary").textContent = data.summary;
+      document.getElementById("insp-details").innerHTML = data.items.map(([k, v]) => `
+        <div class="kv-box">
+          <div class="kv-label">${k}</div>
+          <div style="margin-top:3px;">${v}</div>
+        </div>
+      `).join("");
+    }
+
+    function setFlow(flow) {
+      flowButtons.forEach(btn => btn.classList.toggle("active", btn.dataset.flow === flow));
+      nodeButtons.forEach(btn => {
+        const node = NODES[btn.dataset.node];
+        const match = flow === "all" || (node && node.flows.includes(flow));
+        btn.classList.toggle("dimmed", !match);
+      });
+    }
+
+    nodeButtons.forEach(btn => btn.addEventListener("click", () => selectNode(btn.dataset.node)));
+    flowButtons.forEach(btn => btn.addEventListener("click", () => setFlow(btn.dataset.flow)));
+
+    document.querySelectorAll("[data-jump]").forEach(el => {
+      el.addEventListener("click", () => {
+        const target = el.getAttribute("data-jump");
+        switchTab("explorer");
+        selectNode(target);
+      });
+    });
+
+    selectNode("agent-loop");
+  </script>
+</body>
+</html>

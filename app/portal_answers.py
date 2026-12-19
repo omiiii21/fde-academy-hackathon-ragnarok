@@ -21,6 +21,7 @@ from __future__ import annotations
 import difflib
 import logging
 import re
+import threading
 import time
 import uuid
 from datetime import date
@@ -195,13 +196,98 @@ _HOW_TO_ADD_VEHICLE = re.compile(
     re.I,
 )
 _HOW_TO_RAISE_CLAIM = re.compile(
-    r"\b(?:how (?:do i|can i|to) (?:raise|file|submit|open|intimate|start|make) (?:a |my |new )?claim)\b",
+    r"\b(?:how (?:do i|can i|should i|to) (?:raise|file|submit|open|intimate|start|make) (?:a |my |new )?(?:motor |car |own[- ]damage )?claim)\b",
     re.I,
 )
 _CONTACT_HELPLINE = re.compile(
     r"\b(?:helpline|customer care|support (?:email|hours|number|desk)|contact (?:lanesure|support|claims desk))\b",
     re.I,
 )
+_TALK_TO_HUMAN = re.compile(
+    r"\b(?:(?:talk|speak|chat|connect|transfer)\s+(?:me\s+)?(?:to|with)\s+(?:a\s+|an\s+)?(?:human|person|agent|specialist|representative|someone|support|claims desk)"
+    r"|(?:human|live)\s+(?:agent|person|support|representative|specialist|help)"
+    r"|(?:real|actual)\s+(?:human|person)"
+    r"|(?:i\s+(?:want|need)\s+(?:a\s+|to\s+(?:talk|speak)\s+to\s+(?:a\s+|an\s+)?)?human))\b",
+    re.I,
+)
+_AFFIRMATIVE_HUMAN = re.compile(
+    r"^\s*(?:yes+|yeah+|yep+|yup+|sure|please|yes\s+please|ok(?:ay)?|alright|go\s+ahead"
+    r"|connect\s+me|transfer\s+me|please\s+do|i\s+would|yes\s+i\s+(?:would|want\s+to|do)"
+    r"|yes[\s,]+(?:connect|transfer|talk|speak).*)\s*[!.?]*\s*$",
+    re.I,
+)
+_DECLINE_HUMAN = re.compile(
+    r"^\s*(?:no+|nope|nah|no\s+thanks?|no\s+thank\s+you|not\s+now|never\s*mind|cancel"
+    r"|no\s+need|it'?s\s+ok(?:ay)?|i'?m\s+good)\s*[!.?]*\s*$",
+    re.I,
+)
+_DAMAGE_ACTION_CUE = re.compile(
+    r"\b(?:what (?:can|should|do) i do|what (?:are )?(?:my |the )?next steps?"
+    r"|how (?:do|can|should) i (?:proceed|claim|handle|go about|start)"
+    r"|what (?:are )?my options|what now|what happens next|how to proceed)\b",
+    re.I,
+)
+_DAMAGE_SUBJECT_CUE = re.compile(
+    r"\b(?:dent(?:s|ed|ing)?|scratch(?:es|ed|ing)?|bumper|doors?|fender|bonnet|hood|boot|trunk"
+    r"|panel|mirrors?|windshield|windscreen|glass|headlights?|tail ?lights?"
+    r"|hit|crash(?:ed)?|collision|accident|damage(?:d|s)?|smash(?:ed)?|bent|broken|scuffed)\b",
+    re.I,
+)
+_DAMAGE_COVERAGE_GUARD = re.compile(
+    r"\b(?:covered|coverage|cover|excluded|exclusion|exclusions|pay|pays|paid|payable|payout"
+    r"|already there|pre-?existing|before my|wear and tear|depreciat\w*|deductible|idv|total loss)\b",
+    re.I,
+)
+
+# Ephemeral per-session tracker so saying "yes" right after ARIA asks "Would you like to talk to a
+# human?" connects directly to the Claims Desk handoff card (stores no PII, bounded & TTL-expired).
+_HUMAN_OFFER_LOCK = threading.Lock()
+_HUMAN_OFFERS: dict[tuple[str, str], float] = {}
+_HUMAN_OFFER_TTL_S = 600.0
+_HUMAN_OFFER_CAP = 512
+
+
+def _human_offer_key(profile_id: str, conversation_id: str | None) -> tuple[str, str]:
+    return (str(profile_id or ""), str(conversation_id or "default"))
+
+
+def record_human_offer_state(profile_id: str, conversation_id: str | None, resp: AskResponse, trace: Trace) -> None:
+    key = _human_offer_key(profile_id, conversation_id)
+    now = time.monotonic()
+    offered = (not resp.refused) and (
+        trace.outcome == "not_found" or "talk to a human" in (resp.answer or "").lower()
+    )
+    with _HUMAN_OFFER_LOCK:
+        if offered:
+            _HUMAN_OFFERS[key] = now
+            if len(_HUMAN_OFFERS) > _HUMAN_OFFER_CAP:
+                cutoff = now - _HUMAN_OFFER_TTL_S
+                stale = [k for k, ts in _HUMAN_OFFERS.items() if ts < cutoff]
+                for k in stale:
+                    _HUMAN_OFFERS.pop(k, None)
+                while len(_HUMAN_OFFERS) > _HUMAN_OFFER_CAP:
+                    _HUMAN_OFFERS.pop(next(iter(_HUMAN_OFFERS)))
+        else:
+            _HUMAN_OFFERS.pop(key, None)
+
+
+def has_pending_human_offer(profile_id: str, conversation_id: str | None) -> bool:
+    key = _human_offer_key(profile_id, conversation_id)
+    now = time.monotonic()
+    with _HUMAN_OFFER_LOCK:
+        ts = _HUMAN_OFFERS.get(key)
+        if ts is None:
+            return False
+        if now - ts > _HUMAN_OFFER_TTL_S:
+            _HUMAN_OFFERS.pop(key, None)
+            return False
+        return True
+
+
+def clear_human_offer_state(profile_id: str, conversation_id: str | None) -> None:
+    key = _human_offer_key(profile_id, conversation_id)
+    with _HUMAN_OFFER_LOCK:
+        _HUMAN_OFFERS.pop(key, None)
 
 # --- Surgical typo tolerance (zero external dependencies) ---
 _EXACT_TYPOS: dict[str, str] = {
@@ -677,6 +763,90 @@ def _capabilities_text(svc, store, profile: dict[str, Any]) -> str:
     )
 
 
+def _human_handoff_reply(profile: dict[str, Any]) -> tuple[str, str, Any, list[str], str]:
+    """Voice-safe, evidence-grounded Claims Desk human handoff (UI card renders email + actions)."""
+    if profile.get("role") == "customer":
+        ans = (
+            "I can connect you with a human specialist at the LaneSure Claims Desk. "
+            "The Recorded Motor Claims Helpline is open from 8 AM to 10 PM all days, including public holidays, "
+            "and you can also write to the Claims Desk from the Helpline & Contact section on your dashboard "
+            "(quote your Customer ID and claim number if you have one)."
+        )
+    else:
+        ans = (
+            "For escalations or manual review, reach the LaneSure Claims Desk Recorded Helpline "
+            "(8 AM to 10 PM all days, including public holidays) or refer the case through the Claims Desk."
+        )
+    return "answered", ans, "8 AM to 10 PM all days", ["Circular_LS-CL-2025-09.pdf"], "human_handoff"
+
+
+def _accident_guidance_reply(
+    svc, store, profile: dict[str, Any], *, is_damage_incident: bool
+) -> tuple[str, str, Any, list[str], str] | None:
+    """Grounded own-damage claim filing & post-accident next steps using the caller's actual wording."""
+    role = profile.get("role") or "customer"
+    vehicles = _customer_vehicles(svc, store, profile) if role == "customer" else []
+    versions = {str(v.get("wording_version") or "").strip() for v in vehicles if v.get("wording_version")}
+    start_dates = [str(v.get("start_date") or "").strip() for v in vehicles if v.get("start_date")]
+    mixed_versions = len(versions) > 1
+    policy_start = svc.as_of
+    if len(versions) == 1 and start_dates:
+        try:
+            policy_start = date.fromisoformat(start_dates[0])
+        except ValueError:
+            policy_start = svc.as_of
+
+    locators = ("clause C1", "clause F1", "clause F3", "clause F4") if is_damage_incident else ("clause F1", "clause F3", "clause F4")
+    clauses: dict[str, Any] = {}
+    for loc in locators:
+        try:
+            clauses[loc] = select_clause(
+                svc.evidence,
+                family="policy_wording",
+                locator=loc,
+                role=role,
+                policy_start=policy_start,
+                as_of=svc.as_of,
+            )
+        except EvidenceUnavailable:
+            return None
+
+    f1 = clauses["clause F1"]
+    try:
+        count, unit = f1_limit(f1.text)
+        deadline = f"{count} {unit}"
+    except (ScheduleParseError, ValueError):
+        deadline = "the policy reporting window"
+
+    ver_label = f"Wording {f1.version}" if f1.version else "your policy wording"
+    if mixed_versions:
+        deadline_note = f"within {deadline} (or 7 days if covered under Wording v3)"
+    elif len(versions) == 1 and vehicles:
+        deadline_note = f"within {deadline} under your {ver_label} policy"
+    else:
+        deadline_note = f"within {deadline} under {ver_label}"
+
+    lead = (
+        "Accidental external damage to your vehicle (such as dents or body-panel damage) falls under "
+        "Section I — Own Damage (pre-existing damage and ordinary wear and tear are excluded). Here is what you can do next:\n"
+        if is_damage_incident
+        else "Here is how to file an own-damage claim with LaneSure:\n"
+    )
+    dashboard_tip = (
+        "using + Raise a Claim on your dashboard, the Recorded Motor Claims Helpline (8 AM to 10 PM daily), or Claims Desk email"
+        if role == "customer"
+        else "through the helpline, app/portal, or Claims Desk email"
+    )
+    answer = (
+        f"{lead}"
+        f"1. Report the claim {deadline_note} (clause F1) {dashboard_tip}, and take clear photos of the damage before repairs.\n"
+        "2. LaneSure will appoint a surveyor — estimates up to ₹50,000 may be assessed on photographs, while estimates above ₹50,000 require a physical survey (clause F3).\n"
+        "3. Choose a LaneSure network garage for cashless repair, or any other garage for reimbursement (clause F4)."
+    )
+    citations = [clauses[loc].citation for loc in locators]
+    return "answered", answer, None, citations, "claim_procedure_guidance"
+
+
 def _conversational_reply(svc, store, profile: dict[str, Any], question: str) -> tuple[str, str, Any, list[str], str] | None:
     """Handle natural greetings, small talk, capabilities, profile info, and portal how-tos."""
     name = _first_name(profile)
@@ -713,25 +883,21 @@ def _conversational_reply(svc, store, profile: dict[str, Any], question: str) ->
         )
 
     if _HOW_TO_RAISE_CLAIM.search(question):
+        guided = _accident_guidance_reply(svc, store, profile, is_damage_incident=False)
+        if guided is not None:
+            return guided
         return (
             "conversational",
             "Click '+ Raise a Claim' on your dashboard, select your insured vehicle, incident date, cause "
             "(collision, flood body, or flood engine), city, repair mode, and estimated amount. "
-            "You'll receive an IN-26-* claim reference immediately along with the applicable intimation, survey, and approval-tier rules.",
+            "You'll receive a claim reference immediately along with the applicable intimation, survey, and approval-tier rules.",
             None,
             [],
             "portal_howto",
         )
 
-    if _CONTACT_HELPLINE.search(question):
-        return (
-            "answered",
-            "You can reach the LaneSure Claims Desk helpline from 8 AM to 10 PM all days, or email "
-            "claims.desk@lanesure.example (Corporate Office, Pune).",
-            "8 AM to 10 PM all days",
-            ["Circular_LS-CL-2025-09.pdf"],
-            "helpline_info",
-        )
+    if _CONTACT_HELPLINE.search(question) or _TALK_TO_HUMAN.search(question):
+        return _human_handoff_reply(profile)
 
     wants_how = bool(_HOW_ARE_YOU.search(question))
     wants_caps = bool(_CAPABILITIES.search(question))
@@ -768,7 +934,7 @@ def _conversational_reply(svc, store, profile: dict[str, Any], question: str) ->
             summary = f"You have {v_count} insured {v_noun} and {c_count} {c_noun} on file. " if (v_count or c_count) else ""
             return (
                 "conversational",
-                f"Hi {name}! I'm your LaneSure Claims Assistant. {summary}"
+                f"Hi {name}! I'm ARIA, LaneSure's insurance assistant. {summary}"
                 "Ask me about your vehicles, IDV, expiry, claim status, payouts, or policy rules — or ask \"what can you do for me?\" anytime.",
                 None,
                 [],
@@ -922,6 +1088,45 @@ def portal_lookup(svc, store, profile, req):
         return finish("refused", REFUSAL_ACTION)
     if plan.intent in ("action_request", "restricted", "out_of_scope") or plan.topic == "legal_advice":
         return None  # Let AskService run its canonical refusal pipeline & audit trace.
+
+    # --- Path 2.5: Human-handoff confirmation & direct "talk to a human" requests ---
+    if has_pending_human_offer(profile["id"], req.conversation_id) and not _SEEDED.search(question):
+        if _AFFIRMATIVE_HUMAN.match(question):
+            clear_human_offer_state(profile["id"], req.conversation_id)
+            outcome, ans, val, srcs, topic = _human_handoff_reply(profile)
+            trace, finish = make_finish("conversational", topic, handbook="portal_assistant")
+            return finish(outcome, ans, val, srcs)
+        if _DECLINE_HUMAN.match(question):
+            clear_human_offer_state(profile["id"], req.conversation_id)
+            trace, finish = make_finish("conversational", "human_handoff_declined", handbook="portal_assistant")
+            return finish(
+                "conversational",
+                "No problem! Let me know if there's anything else I can check on your policies, claims, or coverage.",
+                None,
+                [],
+            )
+
+    if _TALK_TO_HUMAN.search(question) and not _SEEDED.search(question):
+        clear_human_offer_state(profile["id"], req.conversation_id)
+        outcome, ans, val, srcs, topic = _human_handoff_reply(profile)
+        trace, finish = make_finish("conversational", topic, handbook="portal_assistant")
+        return finish(outcome, ans, val, srcs)
+
+    # --- Path 2.6: Accidental damage next-steps & claim-filing procedure guidance ---
+    if (
+        not _SEEDED.search(question)
+        and plan.intent == "unknown"
+        and plan.scope.document is None
+        and not _DAMAGE_COVERAGE_GUARD.search(question)
+    ):
+        is_damage_steps = bool(_DAMAGE_ACTION_CUE.search(question) and _DAMAGE_SUBJECT_CUE.search(question))
+        is_how_to_claim = bool(_HOW_TO_RAISE_CLAIM.search(question))
+        if is_damage_steps or is_how_to_claim:
+            guided = _accident_guidance_reply(svc, store, profile, is_damage_incident=is_damage_steps)
+            if guided is not None:
+                outcome, ans, val, srcs, topic = guided
+                trace, finish = make_finish("policy_coverage", topic, handbook="portal_guidance")
+                return finish(outcome, ans, val, srcs)
 
     # --- Path 3: Seeded policy lookup (`LS-PC-XX-XXXXXX`) for bare ID or policy-record attributes ---
     if len(seeded_policies) == 1 and not _SEEDED_CLAIM.search(raw_q):

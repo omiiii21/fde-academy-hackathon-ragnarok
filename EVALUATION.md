@@ -1,27 +1,29 @@
 # Evaluation
 
-## Scorecard
+## Results and scope
 
-[Your points by level from SCORECARD.md, and which scenarios still fail, and why.]
+| Check | Evidence |
+|---|---|
+| Official local checked score | [PR #21](https://github.com/omiiii21/fde-academy-hackathon-ragnarok/pull/21) reports 110/110 points across 44/44 checked scenarios. |
+| Measured local improvement | [PR #15](https://github.com/omiiii21/fde-academy-hackathon-ragnarok/pull/15) reports 71/110 → 110/110 after adding scoped claim-file evidence and conditional estimates. |
+| Offline regression | PR #21 reports 407 app passes, one skipped, plus 17 ARIA and 119 voice JavaScript passes. |
+| Hosted scorecard | Not verified. The required official SCORECARD.md must be generated against live /ask; local results are not a substitute. |
+| Live voice and remote provider latency | Not measured here. No claim of meeting a hosted latency target. |
+
+The checked score is not a blind estimate of generalization. Voice is assessed separately.
 
 ## Retrieval
 
-[How you measured retrieval, separately from the final answers. At least:
-- a retrieval test set: questions from `eval/`, each with the file and clause that decide it
-- the share of those questions whose deciding clause is in your top 5 results (recall at 5), and in your top 1
-- the same numbers broken down by kind of source: text PDF, scan, image, audio, spreadsheet, Word
-- one retrieval change you measured, such as adding embeddings, a reranker, metadata filters or cross-reference following, with the numbers before and after]
+The index uses authority-ranked BM25 on approved excerpts after effective-date and role filters. Deterministic lookups handle exact claim and policy facts. Scans and reviewed transcript evidence are admitted only with validation; unreadable and locked sources stay unavailable. See [coverage matrix](docs/data/PAYOUT_COVERAGE.md) and [retrieval tests](tests/test_hybrid_rag.py).
 
-## Your own tests
+**Missing measurement:** Top-1 and top-5 exact-clause recall, by file type and before/after retrieval change, have not been measured in this report. End-answer scorer points cannot stand in for retrieval recall. To finish this check: freeze gold source/section labels for unseen questions, log the ranked eligible source locators, then report hits divided by eligible cases for text PDF, scans, images, audio, spreadsheets and Word. Report unavailable media separately rather than counting it as indexed.
 
-[How many questions you added in `eval/`, why you chose them, and the one command that runs them.]
+## Regression tests
 
-## One improvement you measured
+```bash
+python -m pip install -r app/requirements-dev.txt
+python -m pytest tests -q
+node --test tests/test_aria_voice_ux.mjs voice/tests/*.test.mjs
+```
 
-| What you changed | Points before | Points after | Kept? |
-|---|---|---|---|
-| | | | |
-
-## Anything else you measured (optional)
-
-[Answer time, cost per answer, OCR accuracy, or a RAGAS, DeepEval or promptfoo run.]
+The [synthetic fixture](eval/app/fixtures/synthetic_cases.jsonl) contains 32 development cases described in the [evaluation plan](docs/app/EVALUATION_PLAN.md). Keep panel-style holdout questions separate from both development fixtures and knowledge sources. Score exact citation, exact payout, refusal without leakage, and p95 by execution path.

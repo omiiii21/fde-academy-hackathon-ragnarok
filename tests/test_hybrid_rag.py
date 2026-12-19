@@ -76,7 +76,8 @@ def test_rag_quarantines_prompt_injection_chunks(tmp_path):
         ("customer", "CU-12288", "How does salvage work if my car is a write-off?", "16_Motor_Claims_Manual_2026.pdf, section 15."),
         ("customer", "CU-12288", "What is considered a night-time loss?", "16_Motor_Claims_Manual_2026.pdf, section 1.16"),
         ("customer", "CU-12288", "Which cities count as Metro Cities?", "16_Motor_Claims_Manual_2026.pdf, section 1.14"),
-        ("customer", "CU-12288", "Is driving drunk or without a valid licence covered?", "16_Motor_Claims_Manual_2026.pdf, section 3.5"),
+        # The governing wording's exception (E1 licence / E2 alcohol) or the manual's licence rule (3.5).
+        ("customer", "CU-12288", "Is driving drunk or without a valid licence covered?", ("clause E1", "clause E2", "section 3.5")),
         ("claims_executive", "ST-003", "What are the photograph standards for photo assessment?", "Circular_LS-CL-2025-22.pdf"),
         ("claims_executive", "ST-003", "When is KYC required before releasing a large payout?", "Circular_LS-CL-2025-04.pdf"),
         ("claims_executive", "ST-003", "What are the Delhi NCR waterlogging approval limits?", "Memo_NR-2_2026-14_Delhi_NCR.pdf"),
@@ -86,7 +87,8 @@ def test_unseen_surprise_questions_answered_with_verified_citations(real_service
     resp, trace = real_service.ask_traced(AskRequest(question=question, user=User(id=uid, role=role)))
     assert resp.refused is False
     assert resp.sources, f"Expected cited sources for: {question}"
-    assert any(expected_source_substr in s for s in resp.sources), f"Got {resp.sources}, expected {expected_source_substr}"
+    wanted = (expected_source_substr,) if isinstance(expected_source_substr, str) else expected_source_substr
+    assert any(w in s for s in resp.sources for w in wanted), f"Got {resp.sources}, expected {wanted}"
     assert trace.handbook in ("hybrid_rag@1.0.0", "policy_coverage@1.1.0", "claim_status@1.1.0", "payout_rates@1.1.0")
 
 
@@ -179,12 +181,13 @@ def test_unmentioned_coverage_item_returns_honest_not_found_while_vague_still_cl
     assert unmentioned_coverage_item_result("explain my coverage rules") is None
     assert unmentioned_coverage_item_result("do you cover damaged stereo or sound system?") is not None
 
-    # Broad policy coverage question -> answered via cited policy wording
+    # Broad policy coverage question with no subject -> the handbook asks which part of the cover is
+    # meant, instead of quoting whichever clause happens to share the word "cover".
     broad, broad_trace = real_service.ask_traced(
         AskRequest(question="What does my policy cover?", user=User(id="CU-12288", role="customer"))
     )
     assert broad.refused is False
-    assert broad.sources and broad_trace.outcome == "answered"
+    assert broad_trace.outcome == "needs_clarification" and broad.sources == []
 
     # General exclusions question -> matches Part E exceptions with verified citation
     excl, excl_trace = real_service.ask_traced(

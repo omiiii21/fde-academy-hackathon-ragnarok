@@ -60,13 +60,41 @@ _POLICY_ATTR = re.compile(
 )
 _LIST_VEHICLES = re.compile(
     r"\b(?:what|which|list|show|see|all|tell me(?: about)?|how many)\b.{0,32}\b(?:vehicles?|cars?|polic(?:y|ies))\b"
-    r"|\bmy (?:insured )?(?:vehicles?|cars?|polic(?:y|ies))\b",
+    r"|\bmy (?:insured )?(?:vehicles?|cars?|polic(?:y|ies))\b"
+    r"|\bdo i (?:have|own) (?:any )?(?:vehicles?|cars?|polic(?:y|ies))\b",
     re.I,
 )
 _LIST_CLAIMS = re.compile(
-    r"\b(?:what|which|list|show|see|all|tell me(?: about)?|how many)\b.{0,28}\bclaims?\b|\bmy claims\b",
+    r"\b(?:what|which|list|show|see|all|tell me(?: about)?|how many)\b.{0,28}\bclaims?\b|\bmy claims\b"
+    r"|\bdo i have (?:any )?(?:open |active )?claims?\b",
     re.I,
 )
+# A portfolio listing asks about the caller's own records ("what vehicles do I have", "show my
+# policies"), so after removing the listing words nothing else may be left. Any remaining content word
+# ("the claim policy on tyres", "if my car is stolen", "does my NCB transfer") makes it a rule question.
+_LISTING_FILLER = frozenset("""
+what which list show see view display all tell me about how many do does did i have has own owned hold
+held got my mine the a an of are is were was there that currently now active registered insured on file
+with you lanesure please pls kindly can could would will give me any number count total in under right
+vehicles vehicle cars car policies policy claims claim details summary its their ones one account
+open
+""".split())
+_RULE_QUESTION = re.compile(
+    r"\b(?:rules?|polic(?:y|ies)\s+(?:on|for|about|regarding|towards?|around)|claim polic(?:y|ies)"
+    r"|if|whether|what happens|how (?:does|do|is|are|will)|in case|transfer\w*|sell|sold|sale|stolen|theft"
+    r"|documents?|papers?|need(?:ed)?|required?|allowed|apply|applies|eligib\w*|work|works)\b",
+    re.I,
+)
+
+
+def _is_portfolio_listing(question: str, pattern: re.Pattern[str]) -> bool:
+    """True only when the question is purely a request to list the caller's own records."""
+    if not pattern.search(question) or _RULE_QUESTION.search(question):
+        return False
+    words = re.findall(r"[a-z]+", question.lower())
+    return all(w in _LISTING_FILLER for w in words)
+
+
 _SELF_POSSESSIVE = re.compile(
     r"\b(?:this|that|the|my)\s+(?:vehicle|car|policy)\b|\bdo i have\b|\b(?:for|is|does|has|on)\s+(?:it|this|that)\b|\bits\b",
     re.I,
@@ -842,10 +870,11 @@ def portal_lookup(svc, store, profile, req):
         profile.get("role") == "customer"
         and not _SEEDED.search(question)
         and not _HANDBOOK_RULES.search(question)
+        and not _RULE_QUESTION.search(question)
         and not re.search(r"\bwording\s+v[345]\b", question)
         and plan.scope.document is None
     ):
-        if _LIST_VEHICLES.search(question) and not _POLICY_ATTR.search(question):
+        if _is_portfolio_listing(question, _LIST_VEHICLES) and not _POLICY_ATTR.search(question):
             trace, finish = make_finish("policy_coverage", "customer_vehicles", handbook="portal_portfolio")
             vehicles = _customer_vehicles(svc, store, profile)
             if not vehicles:
@@ -870,7 +899,7 @@ def portal_lookup(svc, store, profile, req):
             answer = f"You have {len(vehicles)} insured {noun} on file:\n" + "\n".join(lines)
             return finish("answered", answer, len(vehicles), sources)
 
-        if _LIST_CLAIMS.search(question) and not _POLICY_ATTR.search(question):
+        if _is_portfolio_listing(question, _LIST_CLAIMS) and not _POLICY_ATTR.search(question):
             trace, finish = make_finish("claim_status", "customer_claims", handbook="portal_portfolio")
             claims = _customer_claims(svc, store, profile)
             if not claims:

@@ -528,7 +528,7 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
     if (isOpen) {
       if (isWelcomeShowing()) {
         messagesEl.scrollTop = 0;
-        scrollBtn.hidden = true;
+        setScrollCue(false);
       } else if (savedScrollTop !== null) {
         messagesEl.scrollTop = savedScrollTop;
         updateScrollCue();
@@ -545,7 +545,7 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
         requestAnimationFrame(() => {
           if (isWelcomeShowing()) {
             messagesEl.scrollTop = 0;
-            scrollBtn.hidden = true;
+            setScrollCue(false);
           }
         });
       }
@@ -566,15 +566,21 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
 
   function updateScrollCue() {
     if (isWelcomeShowing()) {
-      scrollBtn.hidden = true;
+      setScrollCue(false);
       return;
     }
-    scrollBtn.hidden = isNearBottom() || messagesEl.scrollHeight <= messagesEl.clientHeight + 48;
+    setScrollCue(!(isNearBottom() || messagesEl.scrollHeight <= messagesEl.clientHeight + 48));
+  }
+
+  // Show or hide the "Latest" pill and reserve bottom room for it while it is visible.
+  function setScrollCue(visible) {
+    scrollBtn.hidden = !visible;
+    scrollBtn.parentElement?.classList.toggle('has-scroll-cue', visible);
   }
 
   function scrollToBottom(smooth = true) {
     messagesEl.scrollTo({ top: messagesEl.scrollHeight, behavior: smooth ? 'smooth' : 'instant' });
-    scrollBtn.hidden = true;
+    setScrollCue(false);
   }
 
   function revealNewCard(card, smooth = true) {
@@ -661,7 +667,7 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
 
     messagesEl.append(wrap);
     messagesEl.scrollTop = 0;
-    scrollBtn.hidden = true;
+    setScrollCue(false);
   }
 
   function removePending() {

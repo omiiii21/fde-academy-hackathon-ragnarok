@@ -2406,6 +2406,12 @@ code, kbd { font-family: var(--mono); }
 }
 .chat-scroll-btn:hover { border-color: var(--brand); color: var(--brand); }
 .chat-scroll-btn[hidden] { display: none; }
+/* While the "Latest" pill floats over the list, reserve room for it so the end of a long card
+   (and its follow-up chips) can always scroll clear of the pill instead of sitting under it. */
+.chat-body-wrap.has-scroll-cue .chat-messages {
+  padding-bottom: 56px;
+  scroll-padding-bottom: 56px;
+}
 
 /* Redesigned Clean ARIA Welcome Screen (Fits cleanly above the fold on 1366x768 & 1280x720) */
 .chat-welcome {

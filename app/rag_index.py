@@ -21,8 +21,10 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Any
+import math
 import xml.etree.ElementTree as ET
 
+import snowballstemmer
 from rank_bm25 import BM25Okapi
 
 from evidence import EvidenceChunk, exclusion_reason, in_window
@@ -92,7 +94,79 @@ _SYNONYMS: dict[str, tuple[str, ...]] = {
     "exclusions": ("exceptions", "exception", "excluded"),
     "riot": ("strike", "malicious"),
     "earthquake": ("flood", "storm", "cyclone"),
+    "injured": ("injury", "bodily"),
+    "injury": ("bodily",),
+    "injuries": ("injury", "bodily"),
+    "pedestrian": ("third", "party", "person"),
+    "passenger": ("person",),
+    "cyclist": ("third", "party", "person"),
+    "taxi": ("hire", "reward"),
+    "cab": ("hire", "reward"),
+    "uber": ("hire", "reward"),
+    "ola": ("hire", "reward"),
+    "rideshare": ("hire", "reward"),
+    "write-off": ("total", "loss", "salvage", "constructive"),
+    "totalled": ("total", "loss", "constructive"),
+    "drive": ("driver", "driven", "driving"),
+    "driving": ("driver", "driven", "drive"),
+    "driver": ("driving", "driven", "drive"),
+    "crash": ("collision", "accident"),
+    "crashed": ("collision", "accident"),
+    "hurt": ("injury", "bodily"),
+    "steal": ("theft", "stolen"),
+    "steals": ("theft", "stolen"),
+    "stole": ("theft", "stolen"),
 }
+
+# Words that appear in almost every motor-insurance question and therefore say nothing about its
+# subject ("is X covered under my car policy?"). They still help ranking, but a chunk that matches
+# only these words never counts as evidence for an answer.
+GENERIC_QUERY_TERMS: frozenset[str] = frozenset({
+    "about", "all", "and", "any", "anything", "applies", "apply", "are", "benefit", "benefits",
+    "can", "car", "cars", "claim", "claims", "clause", "clauses", "could", "cover", "coverage",
+    "covered", "covers", "damage", "damaged", "damages", "detail", "details", "did", "does",
+    "everything", "excluded", "exclusion", "exclusions", "explain", "for", "from", "general",
+    "get", "have", "help", "how", "include", "included", "includes", "insurance", "insured",
+    "into", "lanesure", "loss", "losses", "may", "mean", "means", "mine", "motor", "not", "option",
+    "options", "our", "own", "package", "part", "parts", "plan", "please", "policies", "policy",
+    "private", "rule", "rules", "say", "says", "section", "should", "something", "tell", "that",
+    "the", "their", "them", "these", "they", "this", "type", "types", "under", "vehicle",
+    "vehicles", "version", "what", "when", "where", "which", "who", "why", "will", "with",
+    "wording", "work", "works", "would", "you", "your", "pay", "pays", "paid", "payable",
+    "happen", "happens", "happened", "regarding", "towards", "applicable", "allowed", "possible",
+    "also", "still", "just", "really", "actually", "want", "know", "need", "okay", "ok", "yes",
+    "lanesures", "insurer", "company", "case", "situation", "able", "per", "accident", "accidents",
+    "incident", "incidents",
+    # everyday filler that carries no subject ("if someone ... happened ... is it worth it")
+    "someone", "somebody", "anyone", "anybody", "everyone", "everybody", "thing", "things", "stuff",
+    "kind", "sort", "much", "many", "some", "every", "each", "other", "another", "such", "very",
+    "happening", "worth", "make", "makes", "made", "take", "takes", "took", "give", "given", "gets",
+    "got", "going", "goes", "went", "come", "comes", "came", "like", "now", "then", "here", "while",
+    "being", "been", "having", "doing", "done", "also", "only", "even", "ever", "any", "whether",
+    "exactly", "basically", "generally", "usually", "normally", "currently", "regard", "respect",
+    "case", "cases", "situation", "situations", "scenario", "example", "eg", "etc", "kindly", "pls",
+    "plz", "without", "hi", "hello", "hey", "thanks", "thank", "sir", "madam", "dear", "guys", "team", "bro",
+})
+# Common English function words and light verbs (the standard English stopword list plus everyday
+# verbs). They never name what a question is about, so they are kept out of the subject.
+_COMMON_ENGLISH: frozenset[str] = frozenset("""
+i me my myself we our ours ourselves you your yours yourself yourselves he him his himself she her hers
+herself it its itself they them their theirs themselves what which who whom this that these those am is
+are was were be been being have has had having do does did doing a an the and but if or because as until
+while of at by for with about against between into through during before after above below to from up
+down in out on off over under again further then once here there when where why how all both each few
+more most other some such no nor not only own same so than too very can will just don should now
+would could might must shall may also ever even still yet already really quite rather almost
+consider considered considering count counts counted catch catches caught
+decide decides decided mean meant happen happened happens happening
+use uses using need needs needed want wants wanted know knows think thinks see seen look looks say said
+tell told ask asked work worked seem seems feel try tried keep kept let lets put puts show shown
+understand understood explain explained apply applied applicable allow allowed possible actually
+basically generally usually normally currently kindly please pls plz thanks thank okay ok yes
+""".split())
+# A term present in more than this share of chunks is treated as boilerplate for this corpus.
+_GENERIC_DF_SHARE = 0.12
+_MIN_SUBJECT_COVERAGE = 0.5
 
 _AUTHORITY_BOOST: dict[str, float] = {
     "wording": 1.15,
@@ -115,19 +189,81 @@ _MANUAL_STAFF_CHAPTERS = frozenset({8, 9, 12, 13, 14, 16, 17})
 _MANUAL_MANAGER_CHAPTERS = frozenset({10})
 
 
-def _tokenize(text: str, *, expand_synonyms: bool = False) -> list[str]:
+_STEMMER = snowballstemmer.stemmer("english")
+
+
+def _stem(tok: str) -> str:
+    """Fold inflections so injuries/injury, tyres/tyre, damaged/damage and covered/cover meet.
+
+    Only alphabetic tokens of 4+ letters are stemmed (clause codes, amounts and versions are kept).
+    Plural "-ings" nouns keep their noun form ("belongings" -> "belonging"), so they never collide
+    with an unrelated verb ("belongs" -> "belong"), and "-al" adjectives keep theirs.
+    """
+    if len(tok) < 4 or not tok.isalpha():
+        return tok
+    if tok.endswith("ings") and len(tok) > 6:
+        return tok[:-1]
+    # Adjectives in "-al" keep their form: "personal" is not "person", "accidental" not "accident".
+    if tok.endswith("als") and len(tok) > 6:
+        return tok[:-1]
+    if tok.endswith("al") and len(tok) > 5:
+        return tok
+    return _STEMMER.stemWord(tok)
+
+
+# Generic words that never name a topic, even in a question that has no other subject.
+_NON_TOPIC: frozenset[str] = frozenset(_stem(w) for w in (
+    "policy", "policies", "claim", "claims", "car", "cars", "vehicle", "vehicles", "insurance", "insured",
+    "lanesure", "wording", "rule", "rules", "section", "clause", "clauses", "part", "parts", "motor",
+    "private", "package", "plan", "detail", "details", "general", "type", "types", "option", "options",
+    "cover", "covers", "covered", "coverage",
+))
+_DEFINITION_Q = re.compile(r"\b(?:what (?:is|are|does)|meaning of|define|definition|considered|counts? as|stand for)\b", re.I)
+
+def _heading_text(text: str) -> str:
+    """The part/chapter heading in brackets plus the defined term of a definition clause."""
+    head = ""
+    m = re.match(r"^\[([^\]]+)\]\s*", text)
+    if m:
+        head, text = m.group(1), text[m.end():]
+    body = re.sub(r"^(?:[A-Z]\d{1,2}|\d{1,2}\.\d{1,2})\s+", "", text)
+    d = re.match(r"^([A-Za-z][A-Za-z ()'-]{1,60}?)(?::|\s+means\b)", body)
+    return f"{head} {d.group(1) if d else ''}".strip()
+
+
+def _raw_terms(text: str) -> list[str]:
     raw = re.findall(r"[a-z0-9]+(?:-[a-z0-9]+)?", text.lower())
-    tokens: list[str] = []
+    out: list[str] = []
     for tok in raw:
         if len(tok) <= 1 or tok in _STOPWORDS:
             continue
-        tokens.append(tok)
+        out.append(tok)
         if "-" in tok:
-            for part in tok.split("-"):
-                if len(part) > 1 and part not in _STOPWORDS:
-                    tokens.append(part)
+            out.extend(p for p in tok.split("-") if len(p) > 1 and p not in _STOPWORDS)
+    return out
+
+
+def _min_span(seq: tuple[str, ...], groups: list[frozenset[str]]) -> int:
+    """Length of the shortest window of `seq` containing one token from every group."""
+    if len(groups) < 2:
+        return 0
+    best = len(seq) + 1
+    last: dict[int, int] = {}
+    for pos, tok in enumerate(seq):
+        for gi, g in enumerate(groups):
+            if tok in g:
+                last[gi] = pos
+        if len(last) == len(groups):
+            best = min(best, pos - min(last.values()) + 1)
+    return best if best <= len(seq) else len(seq)
+
+
+def _tokenize(text: str, *, expand_synonyms: bool = False) -> list[str]:
+    tokens: list[str] = []
+    for tok in _raw_terms(text):
+        tokens.append(_stem(tok))
         if expand_synonyms and tok in _SYNONYMS:
-            tokens.extend(_SYNONYMS[tok])
+            tokens.extend(_stem(s) for s in _SYNONYMS[tok])
     return tokens
 
 
@@ -321,6 +457,23 @@ class RetrievedHit:
     chunk: EvidenceChunk
     score: float
     matched_terms: tuple[str, ...]
+    # Reranker evidence: IDF share of the question's subject terms this chunk matches (1.0 when the
+    # question has no subject terms), and which subject terms it missed.
+    subject_coverage: float = 1.0
+    missing_subject: tuple[str, ...] = ()
+    seen_subject_missing: tuple[str, ...] = ()
+    # Smallest run of chunk tokens that holds every matched subject term (0 when fewer than two match).
+    subject_span: int = 0
+
+
+@dataclass(frozen=True)
+class QueryProfile:
+    """Stemmed view of a question, split into subject terms and insurance boilerplate."""
+    core: tuple[str, ...]
+    subject: tuple[str, ...]
+    generic: tuple[str, ...]
+    expansions: dict[str, frozenset[str]]
+    bigrams: tuple[tuple[str, str], ...]
 
 
 class RagDocumentIndex:
@@ -334,6 +487,20 @@ class RagDocumentIndex:
         ]
         self._chunk_token_sets: list[frozenset[str]] = [frozenset(toks) for toks in self._chunk_tokens]
         self._bm25 = BM25Okapi(self._chunk_tokens) if self._chunk_tokens else None
+        self._chunk_leads: list[frozenset[str]] = [frozenset(_tokenize(c.text[:95])) for c in self.chunks]
+        self._chunk_seqs: list[tuple[str, ...]] = [tuple(_tokenize(c.text)) for c in self.chunks]
+        self._chunk_headings: list[tuple[str, ...]] = [tuple(_tokenize(_heading_text(c.text))) for c in self.chunks]
+        df: dict[str, int] = {}
+        for toks in self._chunk_token_sets:
+            for t in toks:
+                df[t] = df.get(t, 0) + 1
+        self._df = df
+        n = len(self.chunks)
+        self._idf_unseen = math.log((n + 1) / 0.5) if n else 1.0
+        generic = {_stem(t) for t in GENERIC_QUERY_TERMS} | set(GENERIC_QUERY_TERMS)
+        if n >= 50:  # corpus-level boilerplate only means something on a real corpus
+            generic |= {t for t, c in df.items() if c / n > _GENERIC_DF_SHARE}
+        self._generic = frozenset(generic)
 
     @classmethod
     def from_documents(cls, documents_dir: Path, manifest_path: Path | None = None) -> "RagDocumentIndex":
@@ -525,6 +692,50 @@ class RagDocumentIndex:
 
         return cls(chunks, excluded)
 
+    def idf(self, term: str) -> float:
+        c = self._df.get(term, 0)
+        if c == 0:
+            return self._idf_unseen
+        return math.log((len(self.chunks) + 1) / (c + 0.5))
+
+    def _term_seen(self, term: str, expansions: frozenset[str]) -> bool:
+        return self._df.get(term, 0) > 0 or any(self._df.get(e, 0) > 0 for e in expansions)
+
+    def _term_idf(self, term: str, expansions: frozenset[str]) -> float:
+        """IDF of a subject term, using its rarest synonym present in the corpus when it is absent itself."""
+        if self._df.get(term, 0) > 0:
+            return self.idf(term)
+        present = [self.idf(e) for e in expansions if self._df.get(e, 0) > 0]
+        return min(present) if present else self._idf_unseen
+
+    def profile(self, query: str) -> QueryProfile:
+        """Split a question into subject terms (what it is about) and generic insurance words."""
+        core: list[str] = []
+        subject: list[str] = []
+        generic: list[str] = []
+        expansions: dict[str, frozenset[str]] = {}
+        compound_parts: set[str] = set()
+        for raw in re.findall(r"[a-z0-9]+-[a-z0-9]+", query.lower()):
+            compound_parts.update(raw.split("-"))
+        for raw in _raw_terms(query):
+            st = _stem(raw)
+            core.append(st)
+            # A hyphenated compound ("write-off", "night-time") is one subject; its parts are only
+            # ranking hints, so "write" or "off" alone can never stand in for it.
+            if (raw in GENERIC_QUERY_TERMS or raw in _COMMON_ENGLISH or st in self._generic
+                    or ("-" not in raw and raw in compound_parts)):
+                if st not in generic:
+                    generic.append(st)
+                continue
+            if any(ch.isdigit() for ch in st) and self._df.get(st, 0) == 0:
+                continue  # IDs, amounts and dates the documents never contain are not a subject
+            if st not in subject:
+                subject.append(st)
+            syn = frozenset(_stem(x) for x in _SYNONYMS.get(raw, ()))
+            expansions[st] = expansions.get(st, frozenset()) | syn
+        bigrams = tuple(zip(core, core[1:]))
+        return QueryProfile(tuple(core), tuple(subject), tuple(generic), expansions, bigrams)
+
     def retrieve(
         self,
         query: str,
@@ -535,55 +746,120 @@ class RagDocumentIndex:
         as_of: date | None = None,
         min_score: float = 3.2,
     ) -> list[RetrievedHit]:
-        """Role-filtered, date-filtered, authority-reranked Top-K BM25 retrieval."""
+        """Role/date-filtered BM25 candidates, reranked by subject-term evidence and authority.
+
+        Stage 1 scores every chunk with BM25 over subject terms (plus synonyms) and, at a quarter of
+        the weight, over generic insurance words. Stage 2 reranks the candidates on how much of the
+        question's subject they actually contain (IDF-weighted), adjacent-phrase matches, subject
+        words in the clause heading, document authority and the caller's role. A chunk that matches
+        under half of the subject (by IDF) is dropped, so boilerplate overlap ("cover", "damage",
+        "claim") or a homonym ("Head of Claims" for "head injuries") is never evidence on its own.
+        """
         if not self._bm25 or not query.strip():
             return []
-        core_tokens = _tokenize(query, expand_synonyms=False)
-        if not core_tokens:
+        prof = self.profile(query)
+        if not prof.core:
             return []
-        expanded_tokens = _tokenize(query, expand_synonyms=True)
-        raw_scores = self._bm25.get_scores(expanded_tokens)
-
-        core_set = frozenset(core_tokens)
-        expanded_set = frozenset(expanded_tokens)
+        subj_terms = list(prof.subject)
+        for st in prof.subject:
+            subj_terms.extend(prof.expansions.get(st, ()))
+        subj_scores = self._bm25.get_scores(subj_terms) if subj_terms else None
+        gen_terms = list(prof.generic)
+        if not prof.subject:
+            for raw in _raw_terms(query):
+                gen_terms.extend(_stem(x) for x in _SYNONYMS.get(raw, ()))
+        gen_scores = self._bm25.get_scores(gen_terms) if gen_terms else None
+        subj_idf = {t: self._term_idf(t, prof.expansions.get(t, frozenset())) for t in prof.subject}
+        seen_subject = [t for t in prof.subject if self._term_seen(t, prof.expansions.get(t, frozenset()))]
+        subj_mass = sum(subj_idf.values())
+        seen_mass = sum(subj_idf[t] for t in seen_subject)
         q_lower = " ".join(query.lower().split())
+        core_set = frozenset(prof.core)
+        is_definition_q = bool(_DEFINITION_Q.search(query))
+        topic_terms: set[str] = set()
+        if not prof.subject:
+            for raw in _raw_terms(query):
+                st = _stem(raw)
+                if st in _NON_TOPIC or raw in _COMMON_ENGLISH:
+                    continue
+                topic_terms.add(st)
+                topic_terms.update(_stem(x) for x in _SYNONYMS.get(raw, ()))
 
         scored: list[RetrievedHit] = []
         for idx, chunk in enumerate(self.chunks):
-            base = float(raw_scores[idx])
             if exclusion_reason(chunk, role) is not None:
                 continue
             if chunk.family == "policy_wording" and wording_version and chunk.version != wording_version:
                 continue
             if as_of is not None and chunk.applies_by == "event_date" and not in_window(chunk, as_of):
                 continue
-
-            overlap_core = core_set & self._chunk_token_sets[idx]
-            overlap_exp = expanded_set & self._chunk_token_sets[idx]
-            if not overlap_exp:
-                continue
-            # Small-corpus BM25 IDF guard (when N < 5, df == N collapses IDF to ~0).
+            toks = self._chunk_token_sets[idx]
+            overlap = core_set & toks
+            matched_subject = [
+                t for t in prof.subject if t in toks or (prof.expansions.get(t, frozenset()) & toks)
+            ]
+            if prof.subject:
+                # Stage-2 gate: the chunk must carry at least half of the subject the corpus knows about.
+                # Words the corpus never uses cannot be matched by any chunk, so they do not block
+                # retrieval here; they are reported in `subject_coverage` for the answer stage.
+                if not matched_subject or not seen_mass:
+                    continue
+                matched_mass = sum(subj_idf[t] for t in matched_subject)
+                ratio = matched_mass / seen_mass
+                # Long questions spread their subject over many words; three or more shared subject
+                # words are strong evidence even when they are under half the IDF mass.
+                if ratio < _MIN_SUBJECT_COVERAGE and not (len(matched_subject) >= 3 and ratio >= 0.35):
+                    continue
+                coverage = matched_mass / subj_mass
+            else:
+                # Only boilerplate words in the question ("what does own damage mean?", "what are the
+                # exclusions?"): accept a chunk only when its heading opens with that topic, either an
+                # adjacent word pair of the question or a topic word (or its synonym).
+                coverage = 1.0
+                head = self._chunk_headings[idx]
+                head_pairs = set(zip(head, head[1:]))
+                if not (any(bg in head_pairs for bg in prof.bigrams) or (topic_terms & set(head))):
+                    continue
+            gen = float(gen_scores[idx]) if gen_scores is not None else 0.0
+            base = (float(subj_scores[idx]) + 0.25 * gen) if subj_scores is not None else gen
             if base <= 0.0:
-                if len(self.chunks) < 5 and len(overlap_exp) >= 1:
-                    base = 2.0 * len(overlap_exp)
+                if len(self.chunks) < 5 and overlap:
+                    base = 2.0 * len(overlap)  # tiny-corpus IDF guard (df == N collapses IDF)
                 else:
                     continue
-            # Prevent weak single-generic-word false positives on multi-word queries.
-            if len(core_set) >= 2 and len(overlap_exp) < 2 and base < 6.0:
-                continue
-
-            score = base * _AUTHORITY_BOOST.get(chunk.authority, 1.0)
+            score = base * (0.4 + 0.6 * coverage)
+            score *= _AUTHORITY_BOOST.get(chunk.authority, 1.0)
+            if role == "customer" and chunk.family == "claims_manual":
+                score *= 0.92  # customers: the governing wording outranks the desk manual on equal evidence
             if chunk.family == "policy_wording" and not wording_version:
                 score *= _VERSION_BOOST.get(chunk.version or "", 1.0)
-            # Heading / phrase bonus when query terms appear in the opening 90 chars of the clause
-            lead = chunk.text[:95].lower()
-            if any(t in lead for t in overlap_core):
+            lead = self._chunk_leads[idx]
+            if matched_subject and any(t in lead for t in matched_subject):
                 score *= 1.18
+            if is_definition_q and matched_subject and set(matched_subject) & set(self._chunk_headings[idx]):
+                score *= 1.3  # "what is X?" prefers the clause that defines X
+            seq = self._chunk_seqs[idx]
+            pairs = set(zip(seq, seq[1:]))
+            if any(bg in pairs for bg in prof.bigrams if bg[0] != bg[1]):
+                score *= 1.12
             if chunk.locator.lower() in q_lower:
                 score *= 1.35
 
-            if score >= min_score:
-                scored.append(RetrievedHit(chunk=chunk, score=round(score, 3), matched_terms=tuple(sorted(overlap_exp))))
+            # Boilerplate words now count at a quarter weight, so a chunk that carries the subject
+            # needs a lower raw floor than one matched on boilerplate alone.
+            if score >= (min_score * 0.6 if matched_subject else min_score):
+                missing = tuple(t for t in prof.subject if t not in matched_subject)
+                seen_missing = tuple(t for t in missing if t in seen_subject)
+                span = _min_span(seq, [frozenset({t}) | prof.expansions.get(t, frozenset()) for t in matched_subject])
+                scored.append(RetrievedHit(
+                    chunk=chunk,
+                    score=round(score, 3),
+                    matched_terms=tuple(sorted(overlap | set(matched_subject))),
+                    subject_coverage=round(coverage, 3),
+                    missing_subject=missing,
+                    seen_subject_missing=seen_missing,
+                    subject_span=span,
+                ))
 
         scored.sort(key=lambda h: (-h.score, h.chunk.source_id, h.chunk.locator))
 

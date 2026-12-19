@@ -192,7 +192,7 @@ class AskService:
                     trace.model_id = rag_res.facts["rag_model"]
                     trace.planner = "hybrid_rag_llm"
                 else:
-                    trace.planner = "hybrid_rag_bm25"
+                    trace.planner = "hybrid_rag_miss" if rag_res.outcome == "not_found" else "hybrid_rag_bm25"
                 trace.excluded = [list(x) for x in ledger.excluded]
                 return self._compose(rag_res, ledger, reader, trace)
         deadline = min(started + self.request_budget_s, time.monotonic() + handbook.spec.budget_s)
@@ -218,7 +218,9 @@ class AskService:
             )
             if rag_res is not None:
                 trace.handbook = "hybrid_rag@1.0.0"
-                trace.planner = "hybrid_rag_llm" if rag_res.facts.get("rag_model") else "hybrid_rag_bm25"
+                trace.planner = "hybrid_rag_llm" if rag_res.facts.get("rag_model") else (
+                    "hybrid_rag_miss" if rag_res.outcome == "not_found" else "hybrid_rag_bm25"
+                )
                 if rag_res.facts.get("rag_model"):
                     trace.model_id = rag_res.facts["rag_model"]
                 result = rag_res

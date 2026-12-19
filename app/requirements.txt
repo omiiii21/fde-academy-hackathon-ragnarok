@@ -6,3 +6,4 @@ openpyxl
 rank-bm25
 openai
 httpx
+snowballstemmer

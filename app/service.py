@@ -34,6 +34,8 @@ from handbooks.registry import handbook_for
 from inference import Completion, InferenceAdapter, InferenceConfig, InferenceError
 from payout_gate import PayoutAuthority, load_payout_authority
 from planner import PAYLOAD_KEYS, ModelPlanner, RulesPlanner
+from rag_fallback import answer_with_rag_fallback
+from rag_index import RagDocumentIndex
 from routeplan import PlanInvalid, RoutePlan, check_ids_grounded
 from telemetry import TelemetryTracker
 
@@ -116,6 +118,8 @@ class AskService:
     request_budget_s: float = 50.0
     payout_authority: PayoutAuthority | None = None  # scoped payout gate; None keeps the fail-closed default
     telemetry: TelemetryTracker = field(default_factory=TelemetryTracker)
+    rag_index: RagDocumentIndex | None = None
+    rag_env: Mapping[str, str] | None = None
 
     def ask(self, req: AskRequest) -> AskResponse:
         return self.ask_traced(req)[0]
@@ -172,12 +176,52 @@ class AskService:
             return AskResponse(answer=REFUSAL_OTHERS, value=None, sources=[], refused=True)
         reader = ScopedReader(self.db, caller, self.as_of)
         ledger = EvidenceLedger()
+        if plan.intent == "unknown" and self.rag_index is not None:
+            rag_res = answer_with_rag_fallback(
+                self.rag_index,
+                question,
+                caller.role,
+                ledger,
+                wording_version=plan.scope.wording_version,
+                as_of=self.as_of,
+                env=self.rag_env,
+            )
+            if rag_res is not None:
+                trace.handbook = "hybrid_rag@1.0.0"
+                if rag_res.facts.get("rag_model"):
+                    trace.model_id = rag_res.facts["rag_model"]
+                    trace.planner = "hybrid_rag_llm"
+                else:
+                    trace.planner = "hybrid_rag_bm25"
+                trace.excluded = [list(x) for x in ledger.excluded]
+                return self._compose(rag_res, ledger, reader, trace)
         deadline = min(started + self.request_budget_s, time.monotonic() + handbook.spec.budget_s)
         ctx = WorkerContext(caller, reader, self.evidence, ledger, self.as_of, deadline, self.payout_authority)
         try:
             result = handbook.run(ctx, plan)
         except BudgetExceeded:
             result = WorkerResult("unsupported", "That took too long to check safely. Please try again.", reason="budget")
+        if (
+            result.outcome == "needs_clarification"
+            and plan.intent == "policy_coverage"
+            and plan.topic == "general"
+            and self.rag_index is not None
+        ):
+            rag_res = answer_with_rag_fallback(
+                self.rag_index,
+                question,
+                caller.role,
+                ledger,
+                wording_version=plan.scope.wording_version,
+                as_of=self.as_of,
+                env=self.rag_env,
+            )
+            if rag_res is not None:
+                trace.handbook = "hybrid_rag@1.0.0"
+                trace.planner = "hybrid_rag_llm" if rag_res.facts.get("rag_model") else "hybrid_rag_bm25"
+                if rag_res.facts.get("rag_model"):
+                    trace.model_id = rag_res.facts["rag_model"]
+                result = rag_res
         trace.excluded = [list(x) for x in ledger.excluded]
         resp = self._compose(result, ledger, reader, trace)
         if trace.outcome in ("answered", "needs_clarification", "unsupported") and result.facts.get("claim_no"):
@@ -230,6 +274,8 @@ def build_service(data_dir: str | Path, env: Mapping[str, str] | None = None) ->
         evidence=load_interim_store(data / "documents"),
         as_of=date.fromisoformat(env.get("ASK_AS_OF", DEFAULT_AS_OF.isoformat())),
         payout_authority=load_payout_authority(data / "documents"),
+        rag_index=RagDocumentIndex.from_documents(data / "documents"),
+        rag_env=env,
     )
     if service.payout_authority.problems:  # counts only: problems name document files, never claim data
         log.warning(json.dumps({"payout_gate": "unverified", "problems": len(service.payout_authority.problems)}))
@@ -259,6 +305,8 @@ def create_app(get_service: Callable[[], AskService], *, portal_store=None):
             "as_of": as_of,
             "read_only_db": "ok" if counts.get("claims", 0) >= 0 else "error",
             "payout_gate_verified": bool(svc.payout_authority and not svc.payout_authority.problems),
+            "rag_chunks_indexed": len(svc.rag_index.chunks) if svc.rag_index else 0,
+            "rag_docs_excluded": len(svc.rag_index.excluded_documents) if svc.rag_index else 0,
             "uptime_s": svc.telemetry.uptime_s,
             "ask_requests_observed": svc.telemetry.total_requests,
         }

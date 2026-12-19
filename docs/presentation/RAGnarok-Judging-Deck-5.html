@@ -280,7 +280,7 @@ aside.notes{display:none}
 ::selection{background:#ccdeff;color:#142a41}
 
 /* sky: zenith → horizon haze, warm sun, three rendered cloud layers (far → near) */
-.sky{position:fixed;inset:0;overflow:hidden;pointer-events:none;isolation:isolate;background:radial-gradient(58% 52% at 86% 4%,#fff4dfd9 0%,#fff4df00 72%),linear-gradient(180deg,#86a9cf 0%,#a9c4df 21%,#cddded 39%,#e9eff4 54%,#f1f1ee 59%,#e2eaf3 70%,#d6e2ee 100%);transition:opacity .45s ease}
+.sky{position:fixed;inset:0;overflow:hidden;pointer-events:none;isolation:isolate;background:radial-gradient(20% 22% at 85% 5%,#fffcf3f2 0%,#fffcf300 100%),radial-gradient(60% 55% at 85% 4%,#fff1d6b3 0%,#fff1d600 74%),linear-gradient(180deg,#83a7cf 0%,#a8c3df 21%,#cddded 39%,#e9eff4 54%,#f3f2ee 59%,#dbe5f0 68%,#c8d7e8 100%);transition:opacity .45s ease}
 .on1 .sky{opacity:0}
 .cl{position:absolute;left:0;right:0;opacity:0;transform:translate3d(calc(var(--sky-shift,0px) * var(--k) * var(--sky-k,1)),0,0);transition:opacity 1.6s ease,transform 1.3s var(--ease)}
 .cl.ready{opacity:1}
@@ -403,6 +403,22 @@ section.entering :is(.know,.route,.chat,.pair){animation:mist-in .86s var(--ease
 @media(max-height:760px) and (min-width:821px){section:not(#s1){justify-content:flex-start}h2{font-size:clamp(2.35rem,4.35vw,4.2rem)}}
 @media(prefers-reduced-motion:reduce){.sky,.cl,.cl i{transition:none!important;animation:none!important}section.entering :is(.hrow,.heading,.know,.route,.chat,.pair){animation:none!important}}
 @media print{.sky{display:none}section[hidden]{display:block!important;position:relative}}
+
+.arya-grid{display:grid;grid-template-columns:1.06fr .94fr;align-items:center;gap:clamp(1.4rem,5vw,5rem)}
+#arya-title{font-size:clamp(4.1rem,10vw,9.6rem);line-height:.92;letter-spacing:-.075em}
+#arya-title em{font-family:Georgia,serif;font-weight:400;color:#244f7b}
+.arya-line{max-width:23ch;font-size:clamp(1.3rem,2.6vw,2.45rem);line-height:1.2;margin:1.45rem 0;color:#244561;letter-spacing:-.035em;text-wrap:balance}
+.arya-modes{list-style:none;margin:1.45rem 0 0;padding:.7rem 0 0;border-top:1px solid #42688c77;display:flex;gap:.45rem 1.4rem;flex-wrap:wrap;color:#234462;font:600 clamp(.66rem,1.05vw,.82rem)/1.6 var(--mono)}
+.arya-modes li:not(:first-child)::before{content:'·';margin-right:.5rem}
+.arya-mark{position:relative;display:grid;place-items:center;isolation:isolate;aspect-ratio:1;max-width:455px;width:100%;margin:auto;background:radial-gradient(circle,#f9fcff 0%,#dbeeff80 33%,#e7f1fd00 70%)}
+.arya-mark svg{position:absolute;inset:0;width:100%;height:100%;stroke:#527aa4;opacity:.64}
+.arya-point{fill:#2d68ad;stroke:none}
+.arya-mark img{width:31%;height:auto;filter:drop-shadow(0 10px 24px #3251a744)}
+section.entering .arya-mark svg{animation:aryaring .8s var(--ease) both}
+section.entering .arya-mark img{animation:aryaring .85s var(--ease) .07s both}
+@keyframes aryaring{from{opacity:.1;transform:scale(.94)}}
+@media(max-width:820px){.arya-grid{grid-template-columns:1fr;gap:.75rem}.arya-mark{width:min(66vw,280px);margin:.4rem auto}.arya-line{margin:1rem 0}.arya-modes{margin-top:.8rem}}
+@media(prefers-reduced-motion:reduce){section.entering .arya-mark :is(svg,img){animation:none!important}}
 </style>
 </head>
 <body class="on1"><div class="sky" aria-hidden="true"><div class="cl cl-far" data-layer="far"><i></i></div><div class="cl cl-mid" data-layer="mid"><i></i></div><div class="cl cl-near" data-layer="near"><i></i></div></div>
@@ -418,6 +434,25 @@ section.entering :is(.know,.route,.chat,.pair){animation:mist-in .86s var(--ease
   </aside>
 </section>
 
+
+<section id="sArya" data-title="Meet Arya" aria-labelledby="arya-title" hidden>
+  <div class="wrap arya-grid">
+    <div>
+      <p class="chapter">LaneSure Claims Desk</p>
+      <h2 id="arya-title">Meet <em>Arya.</em></h2>
+      <p class="arya-line">Ask about your claim. Get an answer you can verify.</p>
+      <ul class="arya-modes" aria-label="What Arya does"><li>Voice or chat</li><li>Policy citations</li><li>Role-aware answers</li></ul>
+    </div>
+    <div class="arya-mark" aria-hidden="true">
+      <svg viewBox="0 0 450 450" fill="none"><circle cx="225" cy="225" r="157"/><circle cx="225" cy="225" r="188" stroke-dasharray="1 8"/><path d="M225 21v55m0 298v55M21 225h55m298 0h55"/><circle class="arya-point" cx="225" cy="68" r="4"/><circle class="arya-point" cx="382" cy="225" r="4"/></svg>
+      <img src="data:image/webp;base64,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" width="124" height="124" alt="">
+    </div>
+  </div>
+  <aside class="notes">
+    <p>Arya is LaneSure’s claims assistant. Use the name as written: Arya.</p>
+    <p>Customers and claims staff can ask in plain language or by voice. Arya shows the source behind an answer and respects the caller’s access. Next, show what it uses as evidence.</p>
+  </aside>
+</section>
 <!-- 2 · What the desk knows -->
 <section id="s2" data-title="What the desk knows" hidden>
  <div class="wrap">
@@ -519,16 +554,16 @@ section.entering :is(.know,.route,.chat,.pair){animation:mist-in .86s var(--ease
       <p class="side-note">Mock conversation · fictional claim CL-DEMO-07 · scripted replies</p>
     </div>
     <div class="chat">
-      <div class="chat-top"><img src="data:image/webp;base64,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" alt="" width="32" height="32"><div><b>ARIA</b><small>LaneSure claims assistant</small></div><span class="role" id="roleTag">role: customer</span></div>
+      <div class="chat-top"><img src="data:image/webp;base64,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" alt="" width="32" height="32"><div><b>Arya</b><small>LaneSure claims assistant</small></div><span class="role" id="roleTag">role: customer</span></div>
       <div class="thread" id="thread" role="tabpanel" aria-live="polite"></div>
       <div class="composer" aria-hidden="true"><span>Ask about your policy or claim</span><button type="button" tabindex="-1" disabled>Send</button></div>
     </div>
   </div>
  </div>
   <aside class="notes">
-    <p><b>Cited payout:</b> the customer asks about consumables on their own claim. ARIA shows the line: ₹6,800 assessed, C4A under v4 pays it in full, payable ₹6,800, with the source file and clause.</p>
-    <p><b>Not your claim:</b> the same customer asks about someone else’s claim. ARIA refuses without confirming the claim exists, and nothing is read.</p>
-    <p><b>Not enough evidence:</b> asked for a total, ARIA notes that parts and labour haven’t been assessed, says it won’t guess, and proposes review by the claims desk. That review is a proposed next step, not a live escalation.</p>
+    <p><b>Cited payout:</b> the customer asks about consumables on their own claim. Arya shows the line: ₹6,800 assessed, C4A under v4 pays it in full, payable ₹6,800, with the source file and clause.</p>
+    <p><b>Not your claim:</b> the same customer asks about someone else’s claim. Arya refuses without confirming the claim exists, and nothing is read.</p>
+    <p><b>Not enough evidence:</b> asked for a total, Arya notes that parts and labour haven’t been assessed, says it won’t guess, and proposes review by the claims desk. That review is a proposed next step, not a live escalation.</p>
     <p>This is a scripted mock with a fictional claim. Show the live app for real answers.</p>
   </aside>
 </section>
@@ -634,7 +669,7 @@ function go(j,fromHash){
   renderNotes();
   if(!fromHash&&location.hash!=='#'+(j+1))history.replaceState(null,'','#'+(j+1));
   slides[j].scrollTop=0;
-  requestAnimationFrame(()=>{$$('.dia',slides[j]).forEach(d=>wire(d,true));if(j===3)showChat(chatK)});
+  requestAnimationFrame(()=>{$$('.dia',slides[j]).forEach(d=>wire(d,true));if(slides[j].id==='s4')showChat(chatK)});
 }
 $('#prev').onclick=()=>go(cur-1);$('#next').onclick=()=>go(cur+1);
 
@@ -718,7 +753,7 @@ function showChat(k){
   $('#roleTag').textContent='role: '+X[k].role;
   thread.innerHTML=`<div class="msg me">${X[k].q}</div>`;
   const reply=()=>{const t=$('.typing',thread);if(t)t.remove();thread.insertAdjacentHTML('beforeend',`<div class="msg bot">${X[k].a}</div>`);thread.scrollTop=thread.scrollHeight};
-  if(RM.matches)reply();else{thread.insertAdjacentHTML('beforeend','<div class="typing" aria-label="ARIA is typing"><i></i><i></i><i></i></div>');chatT=setTimeout(reply,750)}
+  if(RM.matches)reply();else{thread.insertAdjacentHTML('beforeend','<div class="typing" aria-label="Arya is typing"><i></i><i></i><i></i></div>');chatT=setTimeout(reply,750)}
 }
 tabs.forEach((t,i)=>t.onclick=()=>showChat(i));
 $('.seg').addEventListener('keydown',e=>{if(e.key!=='ArrowDown'&&e.key!=='ArrowUp'&&e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;e.preventDefault();e.stopPropagation();const d=(e.key==='ArrowDown'||e.key==='ArrowRight')?1:-1,n=(chatK+d+3)%3;showChat(n);tabs[n].focus()});
@@ -758,9 +793,9 @@ function fbm(x,y,p,s,o){let t=0,a=.56,f=1,n=0;for(let i=0;i<o;i++){t+=a*vnoise(x
 const sm=(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)};
 /* p: noise cells across the tile (x period) · cy: cells down the layer · th: coverage threshold top→bottom */
 const CFG={
-  far: {res:.42,p:14,cy:2.2,seed:11,oct:4,warp:.5,th:[.6,.38],soft:.11,lx:.18,ly:.14,k:2.4,lit:[252,250,246],shade:[196,211,228],haze:[233,239,245],hz:.42,alpha:.82},
-  mid: {res:.5,p:8,cy:2.4,seed:23,oct:5,warp:.6,th:[.64,.26],soft:.1,lx:.14,ly:.12,k:2.9,lit:[255,253,248],shade:[180,198,220],haze:[228,236,244],hz:.18,alpha:.92},
-  near:{res:.56,p:5,cy:2.1,seed:37,oct:5,warp:.7,th:[.66,.18],soft:.09,lx:.1,ly:.09,k:3.2,lit:[255,254,250],shade:[176,195,218],haze:[230,237,245],hz:.04,alpha:.97}
+  far: {res:.42,p:14,cy:2.2,seed:11,oct:4,warp:.5,th:[.7,.4],soft:.11,lx:.18,ly:.14,k:2.8,lit:[252,250,246],shade:[188,204,224],haze:[233,239,245],hz:.38,alpha:.86,fadeB:1},
+  mid: {res:.5,p:8,cy:2.4,seed:23,oct:5,warp:.6,th:[.72,.27],soft:.1,lx:.14,ly:.12,k:3.4,lit:[255,253,248],shade:[168,188,214],haze:[228,236,244],hz:.14,alpha:.95,fadeB:1},
+  near:{res:.56,p:5,cy:2.1,seed:37,oct:5,warp:.7,th:[.71,.15],soft:.09,lx:.1,ly:.09,k:3.9,lit:[255,254,250],shade:[160,182,210],haze:[230,237,245],hz:.03,alpha:.98,fadeB:0}
 };
 function paint(el){
   const c=CFG[el.dataset.layer];if(!c)return;
@@ -768,15 +803,15 @@ function paint(el){
   const cv=document.createElement('canvas');cv.width=W;cv.height=H;const g=cv.getContext('2d');if(!g)return;
   const img=g.createImageData(W,H),D=img.data,P=c.p;
   for(let j=0;j<H;j++){
-    const v=j/(H-1),y=v*c.cy,th=c.th[0]+(c.th[1]-c.th[0])*sm(0,.8,v),topLift=(1-v)*.16;
+    const v=j/(H-1),y=v*c.cy,th=c.th[0]+(c.th[1]-c.th[0])*sm(0,.85,v),topLift=(1-v)*.16,env=sm(0,.12,v)*(c.fadeB?1-sm(.7,1,v):1);
     for(let i=0;i<W;i++){
       const x=i/W*P,wx=x+c.warp*(fbm(x+3.1,y+7.7,P,c.seed+5,2)-.5),wy=y+c.warp*.6*(fbm(x+9.4,y+1.3,P,c.seed+9,2)-.5);
       const n=fbm(wx,wy,P,c.seed,c.oct),a=sm(th,th+c.soft,n);
-      const o=(j*W+i)*4;if(a<=0){D[o+3]=0;continue}
+      const o=(j*W+i)*4;if(a<=0||env<=0){D[o+3]=0;continue}
       const nl=fbm(wx+c.lx,wy-c.ly,P,c.seed,c.oct);
       let l=.58+(n-nl)*c.k+topLift+(1-a)*.22;l=l<0?0:l>1?1:l;
       for(let q=0;q<3;q++){const col=c.shade[q]+(c.lit[q]-c.shade[q])*l;D[o+q]=col+(c.haze[q]-col)*c.hz}
-      D[o+3]=a*c.alpha*255;
+      D[o+3]=a*env*c.alpha*255;
     }
   }
   g.putImageData(img,0,0);

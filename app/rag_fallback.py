@@ -9,7 +9,8 @@ Safety invariants:
 - Every document citation returned MUST match an exact `EvidenceChunk` placed into `EvidenceLedger`
   by `RagDocumentIndex.retrieve()` (verified again by `citations.validate_sources`).
 - Never invents rupee amounts, percentages, or rules: if the LLM fails, times out, hits 429 rate limits,
-  or `RAG_LLM_ENABLED` is off, seamlessly returns a verbatim clause-grounded extractive answer.
+  or `RAG_LLM_ENABLED` is off, returns a verbatim clause only when that clause carries the
+  question's subject words (see `_select_extractive`); otherwise it fails closed to not_found.
 """
 from __future__ import annotations
 
@@ -26,7 +27,7 @@ import httpx
 from evidence import EvidenceLedger
 from handbooks.base import NOT_FOUND_TEXT, WorkerResult
 from inference import minimize_question
-from rag_index import RagDocumentIndex, RetrievedHit
+from rag_index import QueryProfile, RagDocumentIndex, RetrievedHit, _tokenize
 
 DEFAULT_FREE_CHAIN: tuple[tuple[str, str, str], ...] = (
     ("https://api.groq.com/openai/v1", "openai/gpt-oss-20b", "GROQ_API_KEY"),
@@ -47,7 +48,12 @@ _RAG_SYSTEM_PROMPT = (
 )
 
 
-_LLM_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="rag-llm")
+# Abandoned calls keep their worker until httpx's own read timeout, so the pool is sized well above
+# the expected concurrency; otherwise a few slow calls starve every request that follows.
+_LLM_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=16, thread_name_prefix="rag-llm")
+# Providers that answered 429 are skipped for a short cool-down instead of burning the time budget.
+_RATE_LIMIT_COOLDOWN_S = 60.0
+_rate_limited_until: dict[str, float] = {}
 
 
 def _post_with_wall_clock(url: str, headers: dict[str, str], payload: dict, deadline_s: float) -> httpx.Response:
@@ -128,11 +134,21 @@ def _synthesize_with_free_llm(
     )
     user_msg = f"Question: {safe_q}\n\nVerified excerpts:\n{excerpts_block}"
     eff_timeout = float(env.get("RAG_LLM_TIMEOUT_S") or timeout_s)
+    # One wall-clock budget for the whole chain, not one per provider.
+    chain_deadline = time.monotonic() + eff_timeout
 
     last_err: str | None = None
     for base_url, model_id, key_var in chain:
         api_key = "" if key_var.upper() == "NONE" else (env.get(key_var) or "").strip()
         if key_var.upper() != "NONE" and not api_key:
+            continue
+        remaining = chain_deadline - time.monotonic()
+        if remaining < 0.3:
+            last_err = last_err or "budget_exhausted"
+            break
+        provider_key = f"{base_url}|{model_id}"
+        if _rate_limited_until.get(provider_key, 0.0) > time.monotonic():
+            last_err = "rate_limited_cooldown"
             continue
         headers = {"Content-Type": "application/json"}
         if api_key:
@@ -147,17 +163,19 @@ def _synthesize_with_free_llm(
                 {"role": "user", "content": user_msg},
             ],
             "temperature": 0.0,
-            "max_tokens": 550,
+            "max_tokens": 350,
         }
         if "openrouter.ai" in base_url:
             payload["reasoning"] = {"exclude": True}
         t0 = time.monotonic()
         try:
-            resp = _post_with_wall_clock(f"{base_url}/chat/completions", headers, payload, eff_timeout)
+            resp = _post_with_wall_clock(f"{base_url}/chat/completions", headers, payload, remaining)
         except Exception as exc:
             last_err = f"{type(exc).__name__}"
             continue
         if resp.status_code != 200:
+            if resp.status_code == 429:
+                _rate_limited_until[provider_key] = time.monotonic() + _RATE_LIMIT_COOLDOWN_S
             last_err = f"http_{resp.status_code}"
             continue
         try:
@@ -198,14 +216,116 @@ def _synthesize_with_free_llm(
     return None, last_err or "no_free_key"
 
 
-def _synthesize_extractive(hits: list[RetrievedHit]) -> WorkerResult:
-    """Zero-hallucination deterministic clause-grounded synthesis when LLM is unavailable or rate-limited."""
-    primary = hits[0]
-    chosen = [primary]
-    # Add one complementary high-scoring clause if closely relevant and distinct
-    if len(hits) >= 2 and hits[1].score >= primary.score * 0.72 and hits[1].chunk.citation != primary.chunk.citation:
-        chosen.append(hits[1])
+_COVERAGE_QUESTION = re.compile(
+    r"\b(?:cover(?:s|ed|age)?|pay|pays|paid|payable|reimburs\w*|include[sd]?|excluded|claim for)\b",
+    re.I,
+)
+# A sentence "decides" cover when it says something is covered, paid, excluded or deducted.
+_DECISION_WORDS = re.compile(
+    r"\b(?:cover(?:s|ed)?|pays?|paid|payable|indemnif\w*|reimburs\w*|exclu\w*|exceptions?|deduct\w*"
+    r"|depreciat\w*|settle[sd]?|admissible|not covered|not payable|will not|does not)\b",
+    re.I,
+)
 
+
+_EXCEPTION_HEADING = re.compile(r"\b(?:exceptions?|exclusions?)\b", re.I)
+
+
+def _sentences_with_heading(text: str) -> list[str]:
+    """Split a chunk into sentences. Under an exceptions/exclusions heading, every sentence inherits
+    that heading, since each listed item is itself a cover decision ("E5 ... wear and tear")."""
+    heading = ""
+    m = re.match(r"^\[([^\]]+)\]\s*", text)
+    if m:
+        heading, text = m.group(1), text[m.end():]
+    prefix = heading if _EXCEPTION_HEADING.search(heading) else ""
+    parts = [p for p in re.split(r"(?<=[.;])\s+", text) if p.strip()]
+    return [f"{prefix} {p}".strip() for p in parts] or [prefix]
+
+
+def _hit_terms(hit: RetrievedHit, profile: QueryProfile) -> set[str]:
+    matched = set(hit.matched_terms)
+    return {t for t in profile.subject if t in matched}
+
+
+def _states_coverage(hit: RetrievedHit, profile: QueryProfile) -> bool:
+    """True when one sentence of the chunk both names a subject term and decides cover for it."""
+    wanted = set(profile.subject)
+    for t in profile.subject:
+        wanted |= profile.expansions.get(t, frozenset())
+    if not wanted:
+        return bool(_DECISION_WORDS.search(hit.chunk.text))
+    for sent in _sentences_with_heading(hit.chunk.text):
+        if _DECISION_WORDS.search(sent) and wanted & set(_tokenize(sent)):
+            return True
+    return False
+
+
+_EXTRACTIVE_MIN_COVERAGE = 0.7
+_EXTRACTIVE_MAX_SPAN = 24
+
+
+def _select_extractive(
+    question: str, hits: list[RetrievedHit], profile: QueryProfile, rag_index: RagDocumentIndex
+) -> list[RetrievedHit]:
+    """Pick the clause(s) to quote verbatim when no LLM is available, or [] to fail closed.
+
+    A clause is quoted only when:
+    1. words the trusted documents never use (an item they never mention) do not outweigh what the
+       clause matched, measured by IDF;
+    2. it carries at least 70% (by IDF) of the subject words the documents do use, including the most
+       specific one when that word dominates (so a homonym or boilerplate overlap is never enough); and
+    3. its matched subject words sit within a 24-token window, not scattered across a long table;
+    4. for a coverage question ("is X covered / paid?"), one of its sentences names the subject and
+       states a cover decision (covered, paid, excluded, deducted ...), rather than merely mentioning it.
+    A second clause is added only if it independently meets the same bar.
+    """
+    if not hits:
+        return []
+    subject = list(profile.subject)
+    exp = profile.expansions
+    seen = [t for t in subject if rag_index._term_seen(t, exp.get(t, frozenset()))]
+    if subject and not seen:
+        return []
+    idf = {t: rag_index._term_idf(t, exp.get(t, frozenset())) for t in seen}
+    seen_mass = sum(idf.values())
+    # The most specific word must be present when it carries a large share of the question's subject
+    # ("injuries" in "head injuries"); in a list-like question ("drunk or without a licence") no single
+    # word dominates and the 70% bar alone applies.
+    anchor = max(seen, key=lambda t: idf[t]) if seen else None
+    anchor_required = bool(anchor) and idf[anchor] / seen_mass > 0.4
+    coverage_q = bool(_COVERAGE_QUESTION.search(question))
+
+    def eligible(h: RetrievedHit) -> bool:
+        if coverage_q and not _states_coverage(h, profile):
+            return False
+        if not subject:
+            return True
+        if h.subject_coverage < 0.5:  # words the documents never use outweigh what this clause matched
+            return False
+        if h.subject_span > _EXTRACTIVE_MAX_SPAN:  # the words are scattered across a long table or list
+            return False
+        got = _hit_terms(h, profile) & set(seen)
+        if anchor_required and anchor not in got:
+            return False
+        return sum(idf[t] for t in got) / seen_mass >= _EXTRACTIVE_MIN_COVERAGE
+
+    chosen: list[RetrievedHit] = []
+    for h in hits:
+        if not eligible(h):
+            continue
+        if chosen and (h.chunk.citation == chosen[0].chunk.citation or h.score < chosen[0].score * 0.72):
+            continue
+        chosen.append(h)
+        if len(chosen) == 2:
+            break
+    return chosen
+
+
+def _synthesize_extractive(chosen: list[RetrievedHit]) -> WorkerResult:
+    """Zero-hallucination clause-grounded synthesis over the hits picked by `_select_extractive`."""
+    chosen = chosen[:2]
+    primary = chosen[0]
     parts: list[str] = []
     for i, hit in enumerate(chosen):
         body = _strip_leading_bracket(hit.chunk.text)
@@ -223,7 +343,7 @@ def _synthesize_extractive(hits: list[RetrievedHit]) -> WorkerResult:
         citations=[h.chunk.citation for h in chosen],
         requires_document=True,
         reason="rag_extractive_grounded",
-        facts={"rag_top_score": primary.score, "rag_candidates": len(hits)},
+        facts={"rag_top_score": primary.score, "rag_candidates": len(chosen)},
     )
 
 
@@ -250,7 +370,16 @@ def answer_with_rag_fallback(
     llm_result, _err = _synthesize_with_free_llm(question, hits, cfg_env)
     if llm_result is not None:
         return llm_result
-    return _synthesize_extractive(hits)
+    profile = rag_index.profile(question)
+    chosen = _select_extractive(question, hits, profile, rag_index)
+    if chosen:
+        return _synthesize_extractive(chosen)
+    # Fail closed: related clauses exist, but none demonstrably answers the question.
+    unseen = [t for t in profile.subject if not rag_index._term_seen(t, profile.expansions.get(t, frozenset()))]
+    if unseen:
+        return WorkerResult("not_found", _ITEM_NOT_IN_WORDING, "not_found", citations=[],
+                            reason="coverage_item_not_in_wording")
+    return WorkerResult("not_found", _NO_DECIDING_CLAUSE, "not_found", citations=[], reason="rag_no_deciding_clause")
 
 
 _GENERIC_COVERAGE_TERMS: frozenset[str] = frozenset({
@@ -268,6 +397,19 @@ _GENERIC_COVERAGE_TERMS: frozenset[str] = frozenset({
 })
 
 
+_ITEM_NOT_IN_WORDING = (
+    "LaneSure's published policy documents don't state a specific rule for that item, "
+    "so I can't confirm whether it is covered or excluded. "
+    "For items not specifically addressed in the policy wording, please check with the "
+    "LaneSure Claims Desk."
+)
+_NO_DECIDING_CLAUSE = (
+    "I couldn't find a clause in LaneSure's published documents that clearly answers that, "
+    "so I can't confirm it. Please rephrase with the specific item or situation, or check with "
+    "the LaneSure Claims Desk."
+)
+
+
 def unmentioned_coverage_item_result(question: str) -> WorkerResult | None:
     """When a caller asks a specific coverage question (e.g. 'damaged stereo or sound system')
     and BM25 RAG finds zero matching clauses across LaneSure's trusted documents, return an honest
@@ -280,12 +422,7 @@ def unmentioned_coverage_item_result(question: str) -> WorkerResult | None:
         return None
     return WorkerResult(
         outcome="not_found",
-        answer=(
-            "LaneSure's published policy documents don't state a specific rule for that item, "
-            "so I can't confirm whether it is covered or excluded. "
-            "For items not specifically addressed in the policy wording, please check with the "
-            "LaneSure Claims Desk."
-        ),
+        answer=_ITEM_NOT_IN_WORDING,
         value="not_found",
         citations=[],
         reason="coverage_item_not_in_wording",

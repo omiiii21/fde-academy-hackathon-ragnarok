@@ -13,6 +13,7 @@ Safety invariants:
 """
 from __future__ import annotations
 
+import concurrent.futures
 import json
 import os
 import re
@@ -44,6 +45,20 @@ _RAG_SYSTEM_PROMPT = (
     "5. Reply with ONE JSON object and no other text:\n"
     "{\"grounded\": true, \"answer\": \"...\", \"citations\": [\"<exact citation>\"]}"
 )
+
+
+_LLM_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="rag-llm")
+
+
+def _post_with_wall_clock(url: str, headers: dict[str, str], payload: dict, deadline_s: float) -> httpx.Response:
+    """Enforce a true wall-clock cap even if an upstream proxy trickles whitespace keepalives."""
+    hard_timeout = httpx.Timeout(connect=min(2.0, deadline_s), read=deadline_s, write=2.0, pool=2.0)
+
+    def _call() -> httpx.Response:
+        return httpx.post(url, headers=headers, json=payload, timeout=hard_timeout)
+
+    fut = _LLM_POOL.submit(_call)
+    return fut.result(timeout=deadline_s)
 
 
 def _parse_chain(env: Mapping[str, str]) -> list[tuple[str, str, str]]:
@@ -137,9 +152,8 @@ def _synthesize_with_free_llm(
         if "openrouter.ai" in base_url:
             payload["reasoning"] = {"exclude": True}
         t0 = time.monotonic()
-        hard_timeout = httpx.Timeout(connect=min(2.0, eff_timeout), read=eff_timeout, write=2.0, pool=2.0)
         try:
-            resp = httpx.post(f"{base_url}/chat/completions", headers=headers, json=payload, timeout=hard_timeout)
+            resp = _post_with_wall_clock(f"{base_url}/chat/completions", headers, payload, eff_timeout)
         except Exception as exc:
             last_err = f"{type(exc).__name__}"
             continue

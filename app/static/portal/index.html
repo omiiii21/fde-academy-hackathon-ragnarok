@@ -2,11 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="light dark">
   <title>LaneSure General Insurance — Motor Insurance &amp; Claims Portal</title>
-  <link rel="icon" href="/portal/static/favicon.svg" type="image/svg+xml">
+  <link rel="icon" type="image/png" sizes="32x32" href="/portal/static/assets/lanesure-shield-32.png">
+  <link rel="icon" type="image/png" sizes="256x256" href="/portal/static/assets/lanesure-shield.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/portal/static/assets/lanesure-shield-180.png">
   <link rel="stylesheet" href="/portal/static/portal.css">
   <script type="module" src="/portal/static/portal.mjs"></script>
 </head>
@@ -20,12 +22,24 @@
     <header class="site-header">
       <div class="container site-header-inner">
         <div class="header-left">
-          <a href="#home" class="brand" aria-label="LaneSure General Insurance home">
-            <img class="brand-icon" src="/portal/static/favicon.svg" alt="" width="30" height="30">
-            <span class="brand-text">
-              <span class="brand-name">LaneSure</span>
-              <span class="brand-sub">General Insurance</span>
+          <a href="#home" class="brand brand-stack" aria-label="LaneSure General Insurance home">
+            <span class="brand-logo-wrap brand-wordmark">
+              <picture class="brand-picture brand-logo-light">
+                <source srcset="/portal/static/assets/lanesure-logo-web.webp" type="image/webp">
+                <img class="brand-logo" src="/portal/static/assets/lanesure-logo.png" alt="LaneSure" width="130" height="32" decoding="async" fetchpriority="high">
+              </picture>
+              <picture class="brand-picture brand-logo-dark">
+                <source srcset="/portal/static/assets/lanesure-logo-dark.webp" type="image/webp">
+                <img class="brand-logo" src="/portal/static/assets/lanesure-logo-dark.png" alt="LaneSure" width="130" height="32" decoding="async">
+              </picture>
             </span>
+            <span class="brand-shield-wrap brand-shield" aria-hidden="true">
+              <picture class="brand-picture">
+                <source srcset="/portal/static/assets/lanesure-shield.webp" type="image/webp">
+                <img class="brand-shield-img" src="/portal/static/assets/lanesure-shield.png" alt="" width="30" height="30" decoding="async">
+              </picture>
+            </span>
+            <span class="brand-sub">General Insurance</span>
           </a>
 
           <nav class="site-nav" aria-label="Primary">
@@ -37,10 +51,6 @@
         </div>
 
         <div class="header-actions">
-          <span class="header-helpline">
-            <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-            <span>Helpline: 8 AM – 10 PM (All Days)</span>
-          </span>
           <button type="button" class="btn btn-ghost btn-icon-only theme-toggle" aria-label="Switch theme" title="Switch theme">
             <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
           </button>
@@ -51,40 +61,21 @@
     </header>
 
     <main id="main-content">
-      <!-- Interactive Product Entry Hero -->
+      <!-- 2. Primary Hero — LaneSure -->
       <section class="hero-band" id="home">
         <div class="container hero-grid">
           <div>
-            <p class="hero-eyebrow">Private Car Motor Insurance</p>
-            <h1 class="hero-title">Motor insurance without the fine-print maze.</h1>
+            <p class="hero-eyebrow">LANESURE GENERAL INSURANCE</p>
+            <h1 class="hero-title">Motor insurance without the <span>fine-print maze.</span></h1>
             <p class="hero-lead">
-              Access your active policies, track live claim assessments, search registered network workshops, and get clause-cited answers directly from the LaneSure Claims Desk.
+              Protect your car, manage your policies, track claims and understand every payout with transparent, evidence-backed insurance.
             </p>
-
-            <!-- Direct Account / Policy Portal Entry Bar -->
-            <form id="hero-lookup-form" class="hero-lookup-form" autocomplete="off">
-              <label for="hero-identifier" class="visually-hidden">Customer ID, Staff ID, or Email</label>
-              <input
-                type="text"
-                id="hero-identifier"
-                name="identifier"
-                spellcheck="false"
-                autocorrect="off"
-                autocapitalize="off"
-                enterkeyhint="go"
-                placeholder="Enter Customer ID (CU-…), Staff ID (ST-…), or email"
-              >
-              <button type="submit" id="hero-lookup-btn" class="btn btn-cta">Open Portal →</button>
-            </form>
-            <p id="hero-lookup-error" class="hero-lookup-error" role="alert" hidden></p>
-
-            <div class="hero-quick-roles" id="hero-quick-roles">
-              <span>Quick workspace preview:</span>
-              <button type="button" class="hero-role-link" data-demo-role="customer">Policyholder</button>
-              <span aria-hidden="true">·</span>
-              <button type="button" class="hero-role-link" data-demo-role="claims_executive">Claims Executive</button>
-              <span aria-hidden="true">·</span>
-              <button type="button" class="hero-role-link" data-demo-role="claims_manager">Claims Manager</button>
+            <div class="hero-actions">
+              <button type="button" class="btn btn-lg btn-cta" data-action="open-login">
+                <span>Get Started</span>
+                <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+              </button>
+              <a href="#products" class="btn btn-lg btn-glass">Explore Coverage</a>
             </div>
           </div>
 
@@ -100,7 +91,89 @@
         </div>
       </section>
 
-      <!-- Borderless Hairline Metrics Strip -->
+      <!-- 3. Dedicated ARIA Spotlight — Immediately Below the Hero -->
+      <section class="aria-spotlight-band" id="aria-spotlight" aria-labelledby="aria-spotlight-h">
+        <div class="container aria-spotlight-grid">
+          <div class="aria-spotlight-copy">
+            <div class="aria-spotlight-lockup">
+              <span class="aria-spotlight-halo" aria-hidden="true">
+                <picture>
+                  <source srcset="/portal/static/assets/aria-icon-256.webp" type="image/webp">
+                  <img class="aria-icon aria-icon--spotlight" src="/portal/static/assets/aria-icon.png" alt="" width="64" height="64" decoding="async">
+                </picture>
+              </span>
+              <div>
+                <p class="eyebrow-brand aria-spotlight-eyebrow">Meet ARIA</p>
+                <h2 id="aria-spotlight-h" class="aria-spotlight-title">Automated Reasoning &amp; Insurance Assistant</h2>
+              </div>
+            </div>
+            <p class="aria-spotlight-lead">
+              Your personal insurance assistant. Ask about your coverage, track claims, understand payouts and get answers backed by your policy documents.
+            </p>
+            <div class="aria-spotlight-actions">
+              <button type="button" class="btn btn-brand aria-cta-btn" data-action="ask-aria">
+                <span class="aria-icon-chip aria-icon-chip--sm" aria-hidden="true">
+                  <picture>
+                    <source srcset="/portal/static/assets/aria-icon-256.webp" type="image/webp">
+                    <img class="aria-icon aria-icon--btn" src="/portal/static/assets/aria-icon.png" alt="" width="20" height="20" decoding="async">
+                  </picture>
+                </span>
+                <span>Ask ARIA</span>
+                <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+              </button>
+              <span class="aria-spotlight-meta">Clause-cited · Role-scoped · Read-only</span>
+            </div>
+          </div>
+
+          <div class="aria-demo-card" aria-label="Example conversation with ARIA">
+            <div class="aria-demo-bar">
+              <span class="aria-demo-brand">
+                <picture>
+                  <source srcset="/portal/static/assets/aria-icon-256.webp" type="image/webp">
+                  <img class="aria-icon aria-icon--message" src="/portal/static/assets/aria-icon.png" alt="" width="22" height="22" decoding="async">
+                </picture>
+                <strong>ARIA</strong>
+              </span>
+              <span class="aria-demo-tag">Example · Policy Wording v4</span>
+            </div>
+
+            <div class="aria-demo-thread">
+              <div class="aria-demo-user">
+                Is depreciation deducted on labour charges, and what about tyres?
+              </div>
+
+              <div class="aria-demo-reply">
+                <div class="aria-demo-reply-head">
+                  <picture>
+                    <source srcset="/portal/static/assets/aria-icon-256.webp" type="image/webp">
+                    <img class="aria-icon aria-icon--btn" src="/portal/static/assets/aria-icon.png" alt="" width="20" height="20" decoding="async">
+                  </picture>
+                  <strong>ARIA</strong>
+                  <span class="aria-demo-verified">
+                    <svg class="ic-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>
+                    Verified
+                  </span>
+                </div>
+                <p class="aria-demo-text">
+                  Labour charges, including painting labour, are not depreciated. Depreciation under Schedule A applies only to replaced parts—tyres, tubes and batteries carry a 50% rate even with Nil Depreciation cover.
+                </p>
+                <div class="aria-demo-sources" aria-label="Verified policy citations">
+                  <span class="cite-pill is-doc" title="01_Policy_Wording_Private_Car_v4.pdf, Clause C3 &amp; Schedule A">
+                    <svg class="ic-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+                    Wording v4 · Clause C3 &amp; Schedule A
+                  </span>
+                  <span class="cite-pill is-doc" title="03_Addon_Covers_Wording.pdf, Clause N2">
+                    <svg class="ic-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+                    Add-on Wording · Clause N2
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Operational Statistics Strip -->
       <section class="metrics-band" aria-label="LaneSure operational scale">
         <div class="container">
           <dl class="metrics-strip">
@@ -130,55 +203,38 @@
 
       <!-- Band 2: Interactive Claims Transparency Split -->
       <section class="band" id="claims" aria-labelledby="claims-h">
-        <div class="container split-2">
+        <div class="container split-2 claims-layout">
           <div>
-            <p class="eyebrow-brand">Claims Transparency</p>
-            <h2 id="claims-h" class="band-title">Every payable rupee verified against your governing clause.</h2>
-            <p class="band-lead">
-              No opaque adjustments. LaneSure evaluates every claim deterministically in code against the exact wording and schedules in force when your policy began.
-            </p>
-
-            <div class="step-list" role="group" aria-label="How claims are assessed">
-              <button type="button" class="step-row" data-specimen="payout" aria-pressed="true">
+            <p class="eyebrow-brand">Claims transparency</p>
+            <h2 id="claims-h" class="band-title">How your payout works</h2>
+            <p class="band-lead">Follow a repair bill from the garage estimate to the final payout. See which rules apply and who can view your claim.</p>
+            <div class="step-list" role="group" aria-label="Explore claim details">
+              <button type="button" class="step-row" data-specimen="payout" aria-controls="claims-specimen" aria-pressed="true">
                 <span class="step-idx">01</span>
-                <div>
-                  <h3>Clause C8 deterministic payout math</h3>
-                  <p>Schedule A depreciation applies to replaced parts by material and completed vehicle months; mechanic labour is reimbursed at 100% before deductibles.</p>
-                </div>
+                <span>Payout<small>Parts, labour and deductibles</small></span>
               </button>
-              <button type="button" class="step-row" data-specimen="wording" aria-pressed="false">
+              <button type="button" class="step-row" data-specimen="wording" aria-controls="claims-specimen" aria-pressed="false">
                 <span class="step-idx">02</span>
-                <div>
-                  <h3>Wording locked to policy start date</h3>
-                  <p>Policies starting before 1 Oct 2026 follow Wording v3 (7-day intimation); v4 governs 1 Oct–14 Dec 2026; v5 governs starts from 15 Dec 2026.</p>
-                </div>
+                <span>Policy rules<small>Which wording applies to your car?</small></span>
               </button>
-              <button type="button" class="step-row" data-specimen="privacy" aria-pressed="false">
+              <button type="button" class="step-row" data-specimen="privacy" aria-controls="claims-specimen" aria-pressed="false">
                 <span class="step-idx">03</span>
-                <div>
-                  <h3>Role-scoped access &amp; read-only audits</h3>
-                  <p>Policyholders see only their own records; Claims Executives receive automatic last-4 PII masking; fraud flags stay restricted to Managers.</p>
-                </div>
+                <span>Privacy<small>Who can see your records?</small></span>
               </button>
             </div>
           </div>
 
-          <div class="specimen" id="claims-specimen" aria-live="polite">
+          <div class="specimen" id="claims-specimen" aria-live="polite" aria-atomic="true">
             <div class="specimen-head">
-              <span class="specimen-title" id="spec-head-title">Worked Payout Specimen · Clause C8</span>
-              <span class="specimen-tag" id="spec-head-tag">Wording v4 · Schedule A &amp; B</span>
+              <h3 id="spec-head-title"></h3>
+              <span id="spec-head-tag"></span>
             </div>
-            <div class="specimen-body">
-              <ul class="specimen-rows" id="spec-rows"></ul>
-              <div class="specimen-total">
-                <span class="specimen-total-label" id="spec-total-label">Admissible Payable</span>
-                <span class="specimen-total-val" id="spec-total-val">₹23,600</span>
-              </div>
-            </div>
-            <div class="specimen-foot">
-              <span id="spec-foot-left">01_Policy_Wording_Private_Car_v4.pdf, clause C8</span>
-              <span id="spec-foot-right">Rounded once to nearest rupee</span>
-            </div>
+            <table aria-labelledby="spec-head-title">
+              <thead><tr id="spec-columns"></tr></thead>
+              <tbody id="spec-rows"></tbody>
+              <tfoot><tr><th scope="row" id="spec-total-label"></th><td id="spec-total-val"></td></tr></tfoot>
+            </table>
+            <p class="specimen-foot" id="spec-foot"></p>
           </div>
         </div>
       </section>
@@ -256,10 +312,12 @@
             >
             <div class="contact-media-bar">
               <div>
-                <strong>Need immediate claim or wording help?</strong>
-                <span>Sign in for clause-cited answers in English or Hinglish.</span>
+                <strong>24×7 Digital Claim Reporting</strong>
+                <span>Log own-damage claims online anytime—same-night registration applies after 10 PM.</span>
               </div>
-              <button type="button" class="btn btn-brand btn-sm" data-action="open-login">Open Assistant</button>
+              <button type="button" class="btn btn-outline btn-sm" data-action="open-login">
+                Open Claims Portal →
+              </button>
             </div>
           </div>
 
@@ -276,7 +334,7 @@
                 <div>
                   <span class="directory-k">Recorded Motor Claims Helpline</span>
                   <p class="directory-v">8 AM – 10 PM · All Days (incl. Public Holidays)</p>
-                  <p class="directory-meta">Per Circular LS/CL/2025/09. Intimations submitted via the LaneSure app after 10 PM are registered the same night and are not late for that reason.</p>
+                  <p class="directory-meta">After 10 PM, report your claim in the LaneSure app. We register it that same night under Circular LS/CL/2025/09.</p>
                 </div>
               </div>
 
@@ -319,14 +377,14 @@
               <p class="hero-eyebrow">Verified Workspaces</p>
               <h2 id="portals-h">One portal. Three role-enforced workspaces.</h2>
               <p>
-                Sign in with your LaneSure ID or email—access boundaries, contact masking, and Claims Assistant permissions follow your verified directory role automatically.
+                Sign in with your LaneSure ID or email—access boundaries, contact masking, and ARIA permissions follow your verified directory role automatically.
               </p>
             </div>
             <div class="portal-rows">
               <button type="button" class="portal-row" data-action="open-login" data-role-hint="customer">
                 <div>
                   <strong>Policyholder Portal</strong>
-                  <span>Own vehicle policies, live claim milestones, payouts &amp; personal assistant</span>
+                  <span>Own vehicle policies, live claim milestones, payouts &amp; ARIA</span>
                 </div>
                 <span class="portal-row-arrow" aria-hidden="true">→</span>
               </button>
@@ -358,7 +416,7 @@
             <p class="band-lead" style="margin-bottom: 20px;">
               Answers straight from LaneSure's published private car wordings and Claims Desk SOP.
             </p>
-            <button type="button" class="btn btn-outline" data-action="open-login">Ask a specific question →</button>
+            <button type="button" class="btn btn-outline" data-action="ask-aria">Ask ARIA a question →</button>
           </div>
 
           <div class="faq-list">
@@ -395,12 +453,14 @@
       <div class="container">
         <div class="footer-grid">
           <div>
-            <div class="brand brand-on-dark" style="margin-bottom: 12px;">
-              <img class="brand-icon" src="/portal/static/favicon.svg" alt="" width="30" height="30">
-              <span class="brand-text">
-                <span class="brand-name">LaneSure</span>
-                <span class="brand-sub">General Insurance</span>
+            <div class="brand brand-stack brand-on-dark" style="margin-bottom: 14px;">
+              <span class="brand-logo-wrap">
+                <picture class="brand-picture">
+                  <source srcset="/portal/static/assets/lanesure-logo-dark.webp" type="image/webp">
+                  <img class="brand-logo brand-logo--footer" src="/portal/static/assets/lanesure-logo-dark.png" alt="LaneSure" width="138" height="34" loading="lazy" decoding="async">
+                </picture>
               </span>
+              <span class="brand-sub">General Insurance</span>
             </div>
             <p style="margin: 0; font-size: 0.84rem; color: #94a3b8; line-height: 1.6; max-width: 34ch;">
               Digital motor insurance and clause-cited claims operations. Fictional insurer dataset built for RAGnarök.
@@ -419,7 +479,7 @@
             <h3>Support</h3>
             <ul>
               <li><a href="#claims">How Payouts Work</a></li>
-              <li><a href="#contact">Helpline (8 AM – 10 PM)</a></li>
+              <li><a href="#contact">Claims support</a></li>
               <li><a href="#contact">Grievance Redressal</a></li>
               <li><a href="#faq">Claims FAQs</a></li>
             </ul>
@@ -448,18 +508,20 @@
     <div class="login-shell">
       <aside class="login-showcase">
         <div>
-          <button type="button" class="brand brand-on-dark" data-action="go-landing">
-            <img class="brand-icon" src="/portal/static/favicon.svg" alt="" width="30" height="30">
-            <span class="brand-text">
-              <span class="brand-name">LaneSure</span>
-              <span class="brand-sub">General Insurance</span>
+          <button type="button" class="brand brand-stack brand-on-dark" data-action="go-landing" aria-label="LaneSure General Insurance — Back to home">
+            <span class="brand-logo-wrap">
+              <picture class="brand-picture">
+                <source srcset="/portal/static/assets/lanesure-logo-dark.webp" type="image/webp">
+                <img class="brand-logo brand-logo--auth" src="/portal/static/assets/lanesure-logo-dark.png" alt="LaneSure" width="146" height="36" decoding="async">
+              </picture>
             </span>
+            <span class="brand-sub">General Insurance</span>
           </button>
         </div>
 
         <div class="login-showcase-body">
           <h1>Sign in to your LaneSure workspace</h1>
-          <p>Identify your policyholder or staff account to load your role-scoped dashboard and verified Claims Desk Assistant.</p>
+          <p>Sign in to access your personalized dashboard and ask ARIA about your claims and policies.</p>
           <div class="login-art">
             <img
               src="/portal/static/assets/login-vault.jpg"
@@ -555,7 +617,7 @@
 
           <div id="panel-register" role="tabpanel" aria-labelledby="tab-register" hidden>
             <h2 id="register-heading">Create your policyholder account</h2>
-            <p class="login-card-sub">Register to add vehicles, file claim intakes, and test the live Claims Assistant.</p>
+            <p class="login-card-sub">Create your account to add vehicles, file claims, and get personalized assistance from ARIA.</p>
 
             <form id="register-form" novalidate>
               <div class="form-field">
@@ -656,7 +718,7 @@
                 <input type="checkbox" id="reg-prefill" name="prefill_demo" checked>
                 <span>
                   <strong>Prefill with a real LaneSure starter portfolio</strong>
-                  <span>Recommended — links verified policies &amp; claims so you can ask the RAG Claims Assistant immediately, plus add your own cars &amp; claims.</span>
+                  <span>Recommended — link your existing policies and claims so ARIA can help you with your insurance records, plus add your own cars &amp; claims.</span>
                 </span>
               </label>
 
@@ -677,18 +739,24 @@
   </div>
 
   <!-- ======================================================================================
-       VIEW 3: ENTERPRISE ROLE WORKSPACE + FLOATING / DOCKABLE CLAIMS ASSISTANT
+       VIEW 3: ENTERPRISE ROLE WORKSPACE + FLOATING / DOCKABLE ARIA PANEL
        ====================================================================================== -->
   <div id="view-app" class="view" hidden>
     <div class="app-layout" id="app-layout">
       <aside class="app-sidebar" id="app-sidebar" aria-label="Workspace navigation">
         <div class="sidebar-head">
-          <button type="button" class="brand" id="sidebar-brand-btn" title="LaneSure General Insurance">
-            <img class="brand-icon" src="/portal/static/favicon.svg" alt="" width="30" height="30">
-            <span class="brand-text">
-              <span class="brand-name">LaneSure</span>
-              <span class="brand-sub" id="sidebar-role-label">Portal</span>
+          <button type="button" class="brand brand-stack brand-sidebar" id="sidebar-brand-btn" title="LaneSure General Insurance" aria-label="LaneSure General Insurance">
+            <span class="brand-logo-wrap">
+              <picture class="brand-picture brand-logo-light">
+                <source srcset="/portal/static/assets/lanesure-logo-web.webp" type="image/webp">
+                <img class="brand-logo brand-logo--sidebar" src="/portal/static/assets/lanesure-logo.png" alt="LaneSure" width="122" height="30" decoding="async">
+              </picture>
+              <picture class="brand-picture brand-logo-dark">
+                <source srcset="/portal/static/assets/lanesure-logo-dark.webp" type="image/webp">
+                <img class="brand-logo brand-logo--sidebar" src="/portal/static/assets/lanesure-logo-dark.png" alt="LaneSure" width="122" height="30" decoding="async">
+              </picture>
             </span>
+            <span class="brand-sub" id="sidebar-role-label">General Insurance</span>
           </button>
           <button type="button" class="btn btn-ghost btn-icon-only mobile-menu-btn" id="sidebar-close-btn" aria-label="Close navigation">✕</button>
         </div>
@@ -719,6 +787,12 @@
             <button type="button" class="btn btn-outline btn-icon-only mobile-menu-btn" id="mobile-menu-btn" aria-label="Open navigation">
               <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
             </button>
+            <span class="mobile-brand-shield brand-shield-wrap" aria-hidden="true">
+              <picture class="brand-picture">
+                <source srcset="/portal/static/assets/lanesure-shield.webp" type="image/webp">
+                <img class="brand-shield-img" src="/portal/static/assets/lanesure-shield.png" alt="" width="28" height="28" decoding="async">
+              </picture>
+            </span>
             <div class="topbar-title-wrap">
               <h1 class="topbar-title" id="topbar-title">Overview</h1>
               <p class="topbar-sub" id="topbar-sub">LaneSure General Insurance</p>
@@ -728,9 +802,14 @@
           <div class="topbar-right">
             <span class="scope-badge" id="topbar-scope-badge">Verified session</span>
             <span class="scope-badge mono" id="topbar-as-of">18 Dec 2026</span>
-            <button type="button" id="topbar-assistant-btn" class="btn btn-brand btn-sm">
-              <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-              <span>Claims Assistant</span>
+            <button type="button" id="topbar-assistant-btn" class="btn btn-brand btn-sm aria-topbar-btn" title="Open ARIA — Automated Reasoning &amp; Insurance Assistant">
+              <span class="aria-icon-chip aria-icon-chip--topbar" aria-hidden="true">
+                <picture>
+                  <source srcset="/portal/static/assets/aria-icon-256.webp" type="image/webp">
+                  <img class="aria-icon aria-icon--topbar" src="/portal/static/assets/aria-icon.png" alt="" width="24" height="24" decoding="async">
+                </picture>
+              </span>
+              <span>Ask ARIA</span>
             </button>
           </div>
         </header>
@@ -738,56 +817,116 @@
         <main class="workspace-body" id="workspace-body" tabindex="-1"></main>
       </div>
 
-      <!-- Floating / Dockable Claims Desk Assistant -->
-      <aside id="assistant-panel" class="assistant-panel" hidden aria-label="LaneSure Claims Desk Assistant">
+      <!-- Floating / Dockable ARIA Insurance Assistant -->
+      <aside id="assistant-panel" class="assistant-panel" hidden aria-label="ARIA — Automated Reasoning &amp; Insurance Assistant">
         <div class="chat-header">
           <div class="chat-head-left">
             <span class="chat-avatar" aria-hidden="true">
-              <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
-              <span class="chat-online-dot"></span>
+              <picture>
+                <source srcset="/portal/static/assets/aria-icon-256.webp" type="image/webp">
+                <img class="aria-icon aria-icon--header" src="/portal/static/assets/aria-icon.png" alt="" width="34" height="34" decoding="async">
+              </picture>
             </span>
-            <div style="min-width: 0;">
-              <h2>Claims Assistant</h2>
-              <p id="chat-identity-sub" class="chat-sub">Verified session · Clause-cited</p>
+            <div class="chat-head-copy">
+              <div class="chat-title-row">
+                <h2 title="Automated Reasoning &amp; Insurance Assistant">ARIA</h2>
+                <button
+                  type="button"
+                  id="chat-info-btn"
+                  class="aria-info-btn"
+                  aria-expanded="false"
+                  aria-controls="chat-info-popover"
+                  aria-label="About ARIA, access scope, and voice preferences"
+                  title="About ARIA &amp; voice preferences"
+                >
+                  <svg class="ic-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+                </button>
+              </div>
+              <p class="chat-sub">Your insurance assistant</p>
             </div>
           </div>
           <div class="chat-head-actions">
-            <button type="button" id="chat-voice-toggle" class="chat-icon-btn" aria-pressed="false" title="Toggle on-device voice" aria-label="Toggle voice">
-              <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/></svg>
+            <button type="button" id="chat-new-btn" class="chat-icon-btn" title="Start a new conversation with ARIA" aria-label="Start a new conversation with ARIA">
+              <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
             </button>
             <button type="button" id="chat-dock-btn" class="chat-icon-btn" aria-pressed="false" title="Dock to right side" aria-label="Dock panel">
               <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
             </button>
-            <button type="button" id="chat-new-btn" class="chat-icon-btn" title="New conversation" aria-label="New conversation">
-              <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
-            </button>
-            <button type="button" id="chat-close-btn" class="chat-icon-btn" title="Minimize assistant (Esc)" aria-label="Minimize assistant">
+            <button type="button" id="chat-close-btn" class="chat-icon-btn" title="Minimize ARIA" aria-label="Minimize ARIA">
               <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </button>
+          </div>
+
+          <!-- Compact Accessible Info & Voice Preferences Popover -->
+          <div id="chat-info-popover" class="chat-info-popover" hidden role="region" aria-label="ARIA session details and voice preferences">
+            <div class="info-pop-head">
+              <div>
+                <strong class="info-pop-title">ARIA</strong>
+                <p class="info-pop-full">Automated Reasoning &amp; Insurance Assistant</p>
+              </div>
+              <button type="button" id="chat-info-close" class="chat-icon-btn chat-icon-btn--sm" aria-label="Close ARIA info">
+                <svg class="ic-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              </button>
+            </div>
+
+            <dl class="info-pop-grid">
+              <div>
+                <dt>Verified session</dt>
+                <dd id="chat-identity-sub">Verified session</dd>
+              </div>
+              <div>
+                <dt>Records as of</dt>
+                <dd id="chat-info-asof" class="mono">2026-12-18</dd>
+              </div>
+            </dl>
+            <p class="info-pop-note">Answers are grounded in LaneSure records and policy wording. ARIA cannot approve claims or modify records.</p>
+
+            <div class="info-pop-divider"></div>
+
+            <div class="info-voice-prefs">
+              <div class="voice-pref-row">
+                <div class="voice-pref-copy">
+                  <strong>Read answers aloud automatically</strong>
+                  <span>Uses your device's local voice for eligible answers.</span>
+                </div>
+                <button
+                  type="button"
+                  id="chat-autoread-toggle"
+                  class="pref-switch"
+                  role="switch"
+                  aria-checked="false"
+                  aria-label="Read eligible ARIA answers aloud automatically"
+                >
+                  <span class="pref-switch-thumb" aria-hidden="true"></span>
+                </button>
+              </div>
+
+              <div class="voice-pref-row voice-pref-htt">
+                <div class="voice-pref-copy">
+                  <strong>Hold to talk</strong>
+                  <span>Sends automatically when confident. Tap the mic below to review first.</span>
+                </div>
+                <button type="button" id="chat-htt-btn" class="btn btn-outline btn-xs htt-btn" aria-label="Hold to talk, sends automatically when confident">
+                  Hold to talk
+                </button>
+              </div>
+              <p id="chat-htt-caption" class="htt-caption" hidden></p>
+            </div>
           </div>
         </div>
 
         <div id="chat-context-bar" class="chat-context-bar" hidden>
           <div class="chat-context-left">
-            <span class="chat-context-label">Active case</span>
+            <svg class="ic-xs chat-context-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+            <span class="chat-context-label">Current claim</span>
             <span id="chat-context-id" class="chat-context-id mono"></span>
           </div>
           <div class="chat-context-actions">
-            <button type="button" id="chat-context-dossier" class="chat-ctx-btn">Open dossier</button>
-            <button type="button" id="chat-context-clear" class="chat-ctx-btn subtle" title="Start a fresh topic without this claim context">Clear</button>
+            <button type="button" id="chat-context-dossier" class="chat-ctx-btn">View details</button>
+            <button type="button" id="chat-context-clear" class="chat-ctx-clear" title="Clear context" aria-label="Clear claim context">
+              <svg class="ic-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
           </div>
-        </div>
-
-        <div id="chat-voice-bar" class="chat-voice-bar" hidden>
-          <div class="chat-voice-row">
-            <button type="button" id="chat-talk-btn" class="btn btn-brand btn-xs" disabled>Hold to talk</button>
-            <button type="button" id="chat-stop-btn" class="btn btn-outline btn-xs">Stop</button>
-            <button type="button" id="chat-install-voice-btn" class="btn btn-cta btn-xs" hidden>Install speech pack</button>
-            <span id="chat-voice-badge" class="voice-badge">Text only</span>
-          </div>
-          <p id="chat-voice-detail" class="chat-voice-note"></p>
-          <p id="chat-caption" class="chat-caption" hidden><strong>Hearing:</strong> <span id="chat-caption-text"></span></p>
-          <p id="chat-confirm" class="chat-confirm" hidden></p>
         </div>
 
         <div class="chat-body-wrap">
@@ -797,39 +936,98 @@
           </button>
         </div>
 
-        <div id="chat-prompts-drawer" class="chat-prompts-drawer" hidden aria-label="Role quick prompts">
+        <div id="chat-prompts-drawer" class="chat-prompts-drawer" hidden aria-label="Suggested questions">
           <div class="chat-drawer-head">
-            <span>Quick actions</span>
-            <button type="button" id="chat-prompts-close" class="chat-ctx-btn subtle" aria-label="Hide quick actions">Hide</button>
+            <span>Suggestions</span>
+            <button type="button" id="chat-prompts-close" class="chat-ctx-btn subtle" aria-label="Hide suggestions">Hide</button>
           </div>
           <div id="chat-prompts" class="chat-drawer-list"></div>
         </div>
 
-        <form id="chat-form" class="chat-composer" autocomplete="off">
-          <label for="chat-input" class="visually-hidden">Ask the LaneSure Claims Assistant</label>
-          <div class="composer-row">
-            <textarea id="chat-input" name="question" rows="1" maxlength="2000" placeholder="Ask about a claim, payout, deadline, or clause…" enterkeyhint="send"></textarea>
-            <button type="submit" id="chat-send-btn" class="btn-send-circle" aria-label="Send message" disabled>
-              <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-            </button>
+        <!-- Contextual Inline Voice Notice (speech pack install / permissions / fallbacks) -->
+        <div id="chat-voice-notice" class="chat-voice-notice" hidden role="status" aria-live="polite"></div>
+
+        <!-- Compact Transcript Review Banner (shown after tap-to-dictate finishes) -->
+        <div id="chat-review-bar" class="chat-review-bar" hidden>
+          <span id="chat-review-text" class="chat-review-text">Review transcript before sending</span>
+          <div class="chat-review-actions">
+            <button type="button" id="chat-review-rerecord" class="chat-ctx-btn">Re-record</button>
+            <button type="button" id="chat-review-cancel" class="chat-ctx-btn subtle">Cancel</button>
           </div>
-          <div class="composer-meta">
-            <div class="composer-meta-left">
-              <button type="button" id="chat-prompts-toggle" class="composer-pill-btn" aria-expanded="false">
-                <svg class="ic-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"/></svg>
-                <span>Prompts</span>
-              </button>
-              <span id="chat-status" role="status"></span>
+        </div>
+
+        <form id="chat-form" class="chat-composer" autocomplete="off">
+          <label for="chat-input" class="visually-hidden">Ask ARIA a question</label>
+
+          <!-- Standard Typing & Dictation Composer -->
+          <div id="chat-composer-shell" class="composer-shell">
+            <div id="chat-compose-view" class="composer-compose">
+              <textarea
+                id="chat-input"
+                name="question"
+                rows="1"
+                maxlength="2000"
+                placeholder="Ask ARIA anything…"
+                enterkeyhint="send"
+              ></textarea>
+              <div class="composer-toolbar">
+                <div class="composer-toolbar-left">
+                  <button type="button" id="chat-prompts-toggle" class="composer-pill-btn" aria-expanded="false">
+                    <svg class="ic-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"/></svg>
+                    <span>Suggestions</span>
+                  </button>
+                  <span id="chat-status" class="composer-status" role="status" aria-live="polite"></span>
+                </div>
+                <div class="composer-toolbar-right">
+                  <span class="composer-hint" aria-hidden="true">Enter sends</span>
+                  <button
+                    type="button"
+                    id="chat-mic-btn"
+                    class="btn-mic-circle"
+                    aria-label="Speak to ARIA"
+                    title="Speak to ARIA (on-device)"
+                  >
+                    <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v5"/></svg>
+                  </button>
+                  <button type="submit" id="chat-send-btn" class="btn-send-circle" aria-label="Send message" title="Send message" disabled>
+                    <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                  </button>
+                </div>
+              </div>
             </div>
-            <span class="composer-hint">Enter sends · / opens</span>
+
+            <!-- Active Voice Recording Composer State -->
+            <div id="chat-recording-view" class="composer-recording" hidden>
+              <div class="rec-top-row">
+                <span class="rec-dot" aria-hidden="true"></span>
+                <p id="chat-rec-label" class="rec-label">ARIA is listening…</p>
+              </div>
+              <div class="rec-controls-row">
+                <button type="button" id="chat-rec-cancel" class="rec-action-btn rec-cancel" aria-label="Cancel voice input" title="Cancel recording">
+                  <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+                <div class="rec-wave" aria-hidden="true">
+                  <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+                </div>
+                <span id="chat-rec-timer" class="rec-timer mono" aria-hidden="true">0:00</span>
+                <button type="button" id="chat-rec-finish" class="rec-action-btn rec-finish" aria-label="Finish speaking and review transcript" title="Finish recording">
+                  <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>
+                </button>
+              </div>
+            </div>
           </div>
         </form>
       </aside>
     </div>
 
-    <button type="button" id="assistant-launcher" class="assistant-launcher" aria-label="Open LaneSure Claims Assistant">
-      <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-      <span>Ask LaneSure</span>
+    <button type="button" id="assistant-launcher" class="assistant-launcher" aria-label="Open ARIA, LaneSure's insurance assistant" title="Open ARIA — Automated Reasoning &amp; Insurance Assistant (/)">
+      <span class="aria-icon-chip aria-icon-chip--launcher" aria-hidden="true">
+        <picture>
+          <source srcset="/portal/static/assets/aria-icon-256.webp" type="image/webp">
+          <img class="aria-icon aria-icon--launcher" src="/portal/static/assets/aria-icon.png" alt="" width="32" height="32" decoding="async">
+        </picture>
+      </span>
+      <span class="launcher-label">Ask ARIA</span>
       <kbd class="launcher-kbd" aria-hidden="true">/</kbd>
     </button>
   </div>
@@ -847,7 +1045,7 @@
     </div>
     <div id="claim-dialog-body" class="dialog-body"></div>
     <div class="dialog-foot">
-      <button type="button" id="dialog-ask-btn" class="btn btn-brand">Ask Assistant about this claim</button>
+      <button type="button" id="dialog-ask-btn" class="btn btn-brand">Ask ARIA about this claim</button>
       <form method="dialog">
         <button type="submit" value="close" class="btn btn-outline">Close</button>
       </form>

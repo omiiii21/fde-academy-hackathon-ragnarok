@@ -28,52 +28,48 @@ const LIFECYCLE_STAGES = ['intimated', 'surveyed', 'assessed', 'approved', 'sett
 const PIPELINE_ORDER = ['settled', 'approved', 'assessed', 'referred', 'surveyed', 'intimated', 'rejected'];
 const PAYOUT_ELIGIBLE_STATUSES = new Set(['assessed', 'approved', 'settled']);
 
+// Landing page illustration only. The authenticated payout calculation stays on the server.
 const SPECIMENS = {
   payout: {
-    title: 'Worked Payout Specimen · Clause C8',
-    tag: 'Wording v4 · Swift 1,197 cc (43 mo)',
+    title: 'Example repair claim',
+    tag: 'Swift · 1,197 cc · 43 months old',
+    columns: ['Repair item', 'Billed', 'Covered'],
     rows: [
-      { k: 'Front door (Metal · 43 mo · 25% of ₹18,000)', v: '₹13,500' },
-      { k: 'Front bumper (Plastic · 40% of ₹6,000)', v: '₹3,600' },
-      { k: 'Windshield (Glass · Nil dep. on ₹5,000)', v: '₹5,000' },
-      { k: 'Assessed mechanic labour (0% depreciation)', v: '₹5,500' },
-      { k: 'Compulsory deductible (≤ 1,500 cc · Schedule B)', v: '− ₹1,500', neg: true },
-      { k: 'Voluntary deductible (Policy schedule)', v: '− ₹2,500', neg: true },
+      ['Front door', '₹18,000', '₹13,500', 'Metal · 25% depreciation'],
+      ['Front bumper', '₹6,000', '₹3,600', 'Plastic · 40% depreciation'],
+      ['Windscreen', '₹5,000', '₹5,000', 'Glass · No depreciation'],
+      ['Labour', '₹5,500', '₹5,500', 'No depreciation'],
+      ['Repair subtotal', '₹34,500', '₹27,600'],
+      ['Compulsory deductible', null, '−₹1,500'],
+      ['Voluntary deductible', null, '−₹2,500'],
     ],
-    totalLabel: 'Admissible Payable',
-    totalVal: '₹23,600',
-    footLeft: '01_Policy_Wording_Private_Car_v4.pdf, clause C8',
-    footRight: 'Wording v3 yields ₹23,500 (50% plastic · ₹1,000 comp.)',
+    total: ['Example payout', '₹23,600'],
+    source: 'Private Car Policy v4 · Clause C8 and Schedules A & B',
   },
   wording: {
-    title: 'Governing Wording Matrix · Policy Start Date',
-    tag: 'Clause A1 & A2 · Circular LS/CL/2026/02',
+    title: 'Which rules apply?',
+    tag: 'Own-damage claims',
+    columns: ['Policy start date', 'Wording', 'Report within'],
     rows: [
-      { k: 'Start 1 Apr 2025 – 30 Sep 2026', v: 'Wording v3 · 7-day intimation' },
-      { k: 'Start 1 Oct 2026 – 14 Dec 2026', v: 'Wording v4 · 48-hr intimation' },
-      { k: 'Start from 15 Dec 2026', v: 'Wording v5 · ₹5,000 consumables cap' },
-      { k: 'Mid-term loss in Dec on earlier policy', v: 'Still governed by start-date wording' },
-      { k: 'Conflicting FAQ vs. Policy Wording', v: 'Contract wording always prevails' },
+      ['1 Apr 2025 – 30 Sep 2026', 'v3', '7 days'],
+      ['1 Oct – 14 Dec 2026', 'v4', '48 hours'],
+      ['From 15 Dec 2026', 'v5', '48 hours'],
     ],
-    totalLabel: 'Selection Basis',
-    totalVal: 'Commencement Date',
-    footLeft: '01_Policy_Wording_Private_Car_v4.pdf, clause A2',
-    footRight: 'Never retroactively substituted',
+    total: ['What sets the wording?', 'Policy start date'],
+    source: 'Private Car Policy v3, v4 and v5 · Clauses A1, A2 and F1. A later change in wording does not change an existing policy.',
   },
   privacy: {
-    title: 'Role Access & Privacy Boundary Matrix',
-    tag: 'Enforced Before Data Read',
+    title: 'Who can see your claim?',
+    tag: 'Access by role',
+    columns: ['Role', 'Access'],
     rows: [
-      { k: 'Policyholder (CU-…)', v: 'Own policies, claims & grievances only' },
-      { k: 'Other customer record query', v: 'Refused · Zero existence leaked' },
-      { k: 'Claims Executive (ST-…)', v: 'Phone & email masked to last 4 digits' },
-      { k: 'Claims Manager (ST-…)', v: 'Full contact · Referrals · Fraud flags' },
-      { k: 'Approve / Edit / Write via Assistant', v: 'Declined for every role (mode=ro)' },
+      ['Policyholder', 'Own policies, claims and complaints'],
+      ['Other customers', 'No access to your records'],
+      ['Claims executive', 'Claim details with masked contact information'],
+      ['Claims manager', 'Full contact details, referrals and fraud flags'],
     ],
-    totalLabel: 'Database Mode',
-    totalVal: 'Read-Only Verified',
-    footLeft: '04_Claims_Desk_SOP.docx, §§5–8 · Manual §§9–10',
-    footRight: 'HttpOnly signed session',
+    total: ['ARIA access', 'Read only'],
+    source: 'Claims Desk SOP · Section 2 covers access to contact details. ARIA cannot approve claims or change records.',
   },
 };
 
@@ -284,11 +280,6 @@ const views = {
 };
 
 const announcer = document.getElementById('a11y-announcer');
-const heroForm = document.getElementById('hero-lookup-form');
-const heroInput = document.getElementById('hero-identifier');
-const heroBtn = document.getElementById('hero-lookup-btn');
-const heroErr = document.getElementById('hero-lookup-error');
-
 const loginForm = document.getElementById('login-form');
 const loginInput = document.getElementById('login-identifier');
 const loginPassword = document.getElementById('login-password');
@@ -349,7 +340,7 @@ const raiseClaimSubmit = document.getElementById('raise-claim-submit');
 let activeUser = null;
 let activeDashboard = null;
 let activeNavApi = null;
-let demoAccountsByRole = {};
+let openAriaAfterLogin = false;
 let dialogClaimNo = null;
 let dialogClaimMeta = null;
 
@@ -368,6 +359,7 @@ function setAuthTab(tab) {
 }
 
 function showView(name, { roleHint = null, authTab = 'signin' } = {}) {
+  if (name === 'landing') openAriaAfterLogin = false;
   for (const [k, node] of Object.entries(views)) node.hidden = k !== name;
   window.scrollTo({ top: 0, behavior: 'instant' });
   if (name === 'login') {
@@ -413,17 +405,33 @@ function renderSpecimen(key) {
   const spec = SPECIMENS[key] || SPECIMENS.payout;
   document.getElementById('spec-head-title').textContent = spec.title;
   document.getElementById('spec-head-tag').textContent = spec.tag;
-  document.getElementById('spec-total-label').textContent = spec.totalLabel;
-  document.getElementById('spec-total-val').textContent = spec.totalVal;
-  document.getElementById('spec-foot-left').textContent = spec.footLeft;
-  document.getElementById('spec-foot-right').textContent = spec.footRight;
-
-  const list = document.getElementById('spec-rows');
-  list.replaceChildren();
-  for (const row of spec.rows) {
-    const li = document.createElement('li');
-    li.append(el('span', 'specimen-k', row.k), el('span', `specimen-v${row.neg ? ' neg' : ''}`, row.v));
-    list.append(li);
+  const label = document.getElementById('spec-total-label');
+  label.colSpan = spec.columns.length - 1;
+  label.textContent = spec.total[0];
+  document.getElementById('spec-total-val').textContent = spec.total[1];
+  document.getElementById('spec-foot').textContent = spec.source;
+  document.getElementById('claims-specimen').dataset.view = key;
+  document.getElementById('spec-columns').replaceChildren(...spec.columns.map((name) => {
+    const th = el('th', '', name);
+    th.scope = 'col';
+    return th;
+  }));
+  const body = document.getElementById('spec-rows');
+  body.replaceChildren();
+  for (const [name, middle, last, note] of spec.rows) {
+    const row = el('tr', key === 'payout' && !note && middle !== null ? 'subtotal' : '');
+    const heading = el('th', '', name);
+    heading.scope = 'row';
+    if (note) heading.append(el('small', '', note));
+    row.append(heading);
+    if (middle === null) {
+      heading.colSpan = 2;
+      row.className = 'deductible';
+    } else {
+      row.append(el('td', '', middle));
+    }
+    if (last !== undefined) row.append(el('td', '', last));
+    body.append(row);
   }
   document.querySelectorAll('[data-specimen]').forEach((btn) => {
     btn.setAttribute('aria-pressed', String(btn.dataset.specimen === key));
@@ -453,10 +461,8 @@ async function loadOverview() {
 async function loadDemoAccounts() {
   try {
     const { accounts } = await apiJson('/api/portal/demo-accounts');
-    demoAccountsByRole = {};
     demoListEl.replaceChildren();
     for (const acc of accounts) {
-      demoAccountsByRole[acc.role] = acc;
       const btn = el('button', 'demo-account-btn');
       btn.type = 'button';
       const top = el('div', 'demo-account-top');
@@ -475,16 +481,10 @@ async function loadDemoAccounts() {
 
 // --- Auth Flow --------------------------------------------------------------------------------------------
 
-async function performLogin(identifier, { fromHero = false, password = '' } = {}) {
+async function performLogin(identifier, { password = '' } = {}) {
   loginServerError.hidden = true;
-  heroErr.hidden = true;
-  if (fromHero) {
-    heroBtn.disabled = true;
-    heroBtn.textContent = 'Checking…';
-  } else {
-    loginSubmit.disabled = true;
-    loginSubmit.textContent = 'Verifying…';
-  }
+  loginSubmit.disabled = true;
+  loginSubmit.textContent = 'Verifying…';
   try {
     const body = { identifier: identifier.trim() };
     if (password) body.password = password;
@@ -496,27 +496,11 @@ async function performLogin(identifier, { fromHero = false, password = '' } = {}
     loginPassword.value = '';
     await openAuthenticatedPortal();
   } catch (err) {
-    if (fromHero) {
-      if (String(err.message || '').toLowerCase().includes('password')) {
-        showView('login', { authTab: 'signin' });
-        loginInput.value = identifier.trim();
-        loginServerError.textContent = err.message;
-        loginServerError.hidden = false;
-        loginPassword.focus();
-      } else {
-        heroErr.textContent = err.message;
-        heroErr.hidden = false;
-        heroInput.focus();
-      }
-    } else {
-      loginServerError.textContent = err.message;
-      loginServerError.hidden = false;
-      if (String(err.message || '').toLowerCase().includes('password')) loginPassword.focus();
-      else loginInput.focus();
-    }
+    loginServerError.textContent = err.message;
+    loginServerError.hidden = false;
+    if (String(err.message || '').toLowerCase().includes('password')) loginPassword.focus();
+    else loginInput.focus();
   } finally {
-    heroBtn.disabled = false;
-    heroBtn.textContent = 'Open Portal →';
     loginSubmit.disabled = false;
     loginSubmit.textContent = 'Sign in to Portal';
   }
@@ -556,8 +540,16 @@ async function openAuthenticatedPortal({ sectionId = null } = {}) {
   renderSidebarChrome(activeUser, activeDashboard.as_of);
   activeNavApi = buildRoleWorkspace(activeUser, activeDashboard);
   if (sectionId && activeNavApi) activeNavApi.selectSection(sectionId);
-  chatbot.setSession(activeUser, activeDashboard.prompts || [], { asOf: activeDashboard.as_of });
+  chatbot.setSession(activeUser, activeDashboard.prompts || [], {
+    asOf: activeDashboard.as_of,
+    hasPolicies: (activeDashboard.policies || []).length > 0,
+    hasClaims: (activeDashboard.claims || []).length > 0,
+  });
   showView('app');
+  if (openAriaAfterLogin) {
+    openAriaAfterLogin = false;
+    chatbot.setOpen(true);
+  }
 }
 
 async function refreshDashboard(sectionId = null) {
@@ -565,6 +557,12 @@ async function refreshDashboard(sectionId = null) {
   activeDashboard = await apiJson('/api/portal/dashboard');
   activeNavApi = buildRoleWorkspace(activeUser, activeDashboard);
   if (sectionId && activeNavApi) activeNavApi.selectSection(sectionId);
+  chatbot.updateContext({
+    prompts: activeDashboard.prompts || [],
+    asOf: activeDashboard.as_of,
+    hasPolicies: (activeDashboard.policies || []).length > 0,
+    hasClaims: (activeDashboard.claims || []).length > 0,
+  });
 }
 
 async function handleLogout({ goToLogin = false } = {}) {
@@ -575,7 +573,6 @@ async function handleLogout({ goToLogin = false } = {}) {
   chatbot.clearSession();
   loginInput.value = '';
   loginPassword.value = '';
-  heroInput.value = '';
   sidebar.classList.remove('is-open');
   showView(goToLogin ? 'login' : 'landing');
 }
@@ -975,7 +972,7 @@ function buildRoleWorkspace(user, dash) {
         { icon: 'shield', k: 'Approval Authority Limits (SOP §5)', v: 'Executive ≤ ₹1,50,000 · Manager ≤ ₹5,00,000', meta: '04_Claims_Desk_SOP.docx §5 & 06_Rate_Tables.xlsx. Head of Claims approves above ₹5,00,000 and every constructive total loss (>75% IDV). KYC (PAN + address proof) required above ₹1,00,000 (Circular LS/CL/2025/04).' },
         { icon: 'clock', k: 'Survey Limits & Turnaround', v: '₹50,000 SOP §4 · ₹60,000 Collision (14 Dec+)', meta: 'Circular LS/CL/2026/43 updates collision photo-survey limit to ₹60,000 from 14 Dec 2026 (night losses & >1,50,000 km still require physical/manager review per Manual §§4.6–4.7). Update customers every 48 hrs; settle within 7 days of last document (SOP §6).' },
         { icon: 'alert', k: 'PII Masking & Fraud Boundary', v: 'Last 4 Chars · Fraud Manager-Only', meta: 'Policyholder phone numbers and emails are automatically masked to last 4 characters for Executives (Manual §9). Never disclose a fraud flag to a customer — state the claim is under manager review (SOP §7).' },
-        { icon: 'file', k: 'Wording Governance & Read-Only Mode', v: 'By Start Date · Zero Writes (mode=ro)', meta: 'v3 applies to starts before 1 Oct 2026 (7-day intimation); v4 from 1 Oct to 14 Dec (48-hr); v5 from 15 Dec (₹5,000 consumables cap). No approvals or edits can run via the assistant.' },
+        { icon: 'file', k: 'Wording Governance & Read-Only Mode', v: 'By Start Date · Zero Writes (mode=ro)', meta: 'v3 applies to starts before 1 Oct 2026 (7-day intimation); v4 from 1 Oct to 14 Dec (48-hr); v5 from 15 Dec (₹5,000 consumables cap). No approvals or edits can run via ARIA.' },
       ], false),
     },
     {
@@ -1007,8 +1004,8 @@ function renderCustomerOverview(user, dash, goTo) {
     copy.append(
       el('h2', '', dash.linked_customer_id ? 'Starter LaneSure portfolio linked for live RAG' : 'Your fresh LaneSure account is ready'),
       el('p', '', dash.linked_customer_id
-        ? `You can ask the Claims Assistant about your linked policies & payouts right away, or register your own vehicles and raise new claim intakes below.`
-        : `Add your first private car to activate Wording v5 cover, or open the Claims Assistant to ask about LaneSure rules, depreciation, and grievance SLAs.`),
+        ? 'You can ask ARIA about your linked policies & payouts right away, or register your own vehicles and raise new claim intakes below.'
+        : 'Add your first private car to activate Wording v5 cover, or ask ARIA about LaneSure rules, depreciation, and grievance SLAs.'),
     );
     const acts = el('div', 'welcome-actions');
     const addV = el('button', 'btn btn-cta btn-sm', '+ Add Vehicle');
@@ -1040,7 +1037,7 @@ function renderCustomerOverview(user, dash, goTo) {
     );
     const right = el('div', 'row-actions');
     right.append(statusPill(active.status));
-    const b1 = el('button', 'btn btn-outline btn-xs', 'Full Dossier');
+    const b1 = el('button', 'btn btn-outline btn-xs', 'View claim details');
     b1.type = 'button';
     b1.addEventListener('click', () => openClaimDialog(active.claim_no));
     const askCfg = claimAskConfig(active, true);
@@ -1151,11 +1148,11 @@ function renderCustomerOverview(user, dash, goTo) {
   const supPad = el('div', 'surface-panel-pad');
   supPad.append(
     el('h3', 'panel-title', 'Need help with a claim?'),
-    el('p', 'panel-sub', 'Ask the Claims Assistant for clause-cited answers, use the helpline (8 AM – 10 PM, all days), or email claims.desk@lanesure.example.'),
+    el('p', 'panel-sub', 'Ask ARIA for answers backed by policy clauses, call the claims desk, or email claims.desk@lanesure.example.'),
   );
   const supActs = el('div', 'welcome-actions');
   supActs.style.marginTop = '12px';
-  const openAi = el('button', 'btn btn-brand btn-sm btn-full', 'Open Claims Assistant');
+  const openAi = el('button', 'btn btn-brand btn-sm btn-full', 'Ask ARIA');
   openAi.type = 'button';
   openAi.addEventListener('click', () => chatbot.setOpen(true));
   supActs.append(openAi);
@@ -1253,7 +1250,7 @@ function renderCustomerPoliciesGrid(policies) {
     const claimBtn = el('button', 'btn btn-outline btn-xs', 'Raise claim');
     claimBtn.type = 'button';
     claimBtn.addEventListener('click', () => openRaiseClaimDialog(p.policy_no));
-    const link = el('button', 'text-link', 'Intimation rule →');
+    const link = el('button', 'text-link', 'Claim reporting deadline →');
     link.type = 'button';
     link.addEventListener('click', () => {
       const q = `What is the intimation deadline under my policy ${p.policy_no}?`;
@@ -1365,7 +1362,7 @@ function renderCustomerClaimsPanel(claims, asOf = '2026-12-18') {
 
       const tdAct = el('td'); tdAct.dataset.label = 'Actions';
       const acts = el('div', 'row-actions');
-      const b1 = el('button', 'btn btn-outline btn-xs', 'Dossier');
+      const b1 = el('button', 'btn btn-outline btn-xs', 'View details');
       b1.type = 'button';
       b1.addEventListener('click', () => openClaimDialog(c.claim_no));
       const askCfg = claimAskConfig(c, true);
@@ -1477,7 +1474,7 @@ function renderInAppDirectory(rows, showChatCta) {
   if (showChatCta) {
     const bar = el('div');
     bar.style.marginTop = '18px';
-    const btn = el('button', 'btn btn-brand btn-sm', 'Open Claims Desk Assistant');
+    const btn = el('button', 'btn btn-brand btn-sm', 'Open ARIA');
     btn.type = 'button';
     btn.addEventListener('click', () => chatbot.setOpen(true));
     bar.append(btn);
@@ -2162,7 +2159,7 @@ function renderSloHoneycombView() {
     const traces = d.recent_traces || [];
     if (!traces.length) {
       const pad = el('div', 'surface-panel-pad');
-      pad.append(el('p', 'muted-sm', 'No /ask requests recorded since this server started. Click "Run 3-Probe Check" above or ask the Claims Assistant to populate live SLI metrics.'));
+      pad.append(el('p', 'muted-sm', 'No /ask requests recorded since this server started. Click "Run 3-Probe Check" above or ask ARIA to populate live SLI metrics.'));
       tracePanel.append(pad);
     } else {
       const tw = el('div', 'table-wrapper');
@@ -2204,7 +2201,7 @@ function renderSloHoneycombView() {
 async function openClaimDialog(claimNo) {
   dialogClaimNo = claimNo;
   dialogClaimMeta = null;
-  dialogAskBtn.textContent = 'Ask Assistant about this claim';
+  dialogAskBtn.textContent = 'Ask ARIA about this claim';
   claimDialogTitle.textContent = `Claim ${claimNo}`;
   claimDialogBody.replaceChildren(el('p', 'muted-sm', 'Loading role-scoped claim dossier…'));
   claimDialog.showModal();
@@ -2220,7 +2217,7 @@ async function openClaimDialog(claimNo) {
       wording_version: policy?.wording_version || 'v5',
     };
     const askCfg = claimAskConfig(dialogClaimMeta, activeUser?.role === 'customer');
-    dialogAskBtn.textContent = `${askCfg.label} with Assistant`;
+    dialogAskBtn.textContent = `${askCfg.label} with ARIA`;
 
     const badgeRow = el('div', 'dossier-badges');
     badgeRow.append(statusPill(claim.status));
@@ -2508,25 +2505,15 @@ document.querySelectorAll('[data-pw-target]').forEach((btn) => {
 tabSignin.addEventListener('click', () => setAuthTab('signin'));
 tabRegister.addEventListener('click', () => setAuthTab('register'));
 
+document.querySelector('.hero-actions a[href="#claims"]')?.addEventListener('click', () => renderSpecimen('payout'));
 document.querySelectorAll('[data-specimen]').forEach((btn) => {
   btn.addEventListener('click', () => renderSpecimen(btn.dataset.specimen));
 });
-document.querySelectorAll('[data-demo-role]').forEach((btn) => {
+document.querySelectorAll('[data-action="ask-aria"]').forEach((btn) => {
   btn.addEventListener('click', () => {
-    const acc = demoAccountsByRole[btn.dataset.demoRole];
-    if (acc) performLogin(acc.id, { fromHero: true });
-    else showView('login', { roleHint: btn.dataset.demoRole === 'customer' ? 'customer' : 'staff' });
-  });
-});
-
-heroForm.addEventListener('submit', (e) => {
-  e.preventDefault();
-  const val = heroInput.value.trim();
-  if (!val) {
+    openAriaAfterLogin = true;
     showView('login', { authTab: 'signin' });
-    return;
-  }
-  performLogin(val, { fromHero: true });
+  });
 });
 
 segCustomer.addEventListener('click', () => setLoginSegment('customer'));

@@ -79,6 +79,10 @@ def test_rule_questions_are_not_answered_with_the_vehicle_list(portal_ask, quest
     "What vehicles do I have?", "what policies do i have", "show my policies", "which cars are insured",
     "list all my vehicles", "how many cars do i have", "tell me about my vehicles",
     "which policies are active on my account",
+    "What are all my motor policies",
+    "Whatever are all the my motor policies",
+    "No can you list all the policies that I have",
+    "Active policies",
 ])
 def test_portfolio_listing_still_works(portal_ask, question):
     resp, trace = portal_ask(question)
@@ -86,10 +90,47 @@ def test_portfolio_listing_still_works(portal_ask, question):
     assert resp.value == 2
 
 
-@pytest.mark.parametrize("question", ["my claims", "what claims do i have", "do i have any claims"])
+def test_incomplete_list_fragment_never_cites_network_garages(real_service):
+    resp, trace = _ask(real_service, "Uh, can you tell me the list of")
+    assert resp.refused is False
+    assert resp.sources == []
+    assert trace.outcome == "needs_clarification"
+
+
+@pytest.mark.parametrize("question", [
+    "my claims",
+    "what claims do i have",
+    "do i have any claims",
+    "Uh, what are the active policies? Uh no claims I have",
+    "open claims",
+])
 def test_claim_listing_still_works(portal_ask, question):
     _resp, trace = portal_ask(question)
     assert trace.topic == "customer_claims", question
+
+
+@pytest.mark.parametrize("question", [
+    "Recent Settlement Payouts",
+    "my settlement payouts",
+    "show my recent payments",
+    "payout history",
+])
+def test_customer_settlement_payouts_listing_works(portal_ask, question):
+    resp, trace = portal_ask(question)
+    assert trace.topic == "customer_payments", question
+    assert trace.outcome == "answered"
+    assert resp.sources == ["database: payments"]
+    assert "₹" in resp.answer
+
+
+def test_customer_grievances_listing_works_without_breaking_grievance_sla(portal_ask):
+    resp, trace = portal_ask("my grievances")
+    assert trace.topic == "customer_grievances"
+    assert resp.sources == ["database: grievances"]
+
+    sla_resp, sla_trace = portal_ask("How long does LaneSure take to resolve a grievance?")
+    assert sla_trace.topic != "customer_grievances"
+    assert sla_resp.sources
 
 
 def test_listing_helper_rejects_trailing_subject():

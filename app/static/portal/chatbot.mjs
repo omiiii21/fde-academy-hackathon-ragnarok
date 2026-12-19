@@ -21,11 +21,14 @@ import {
 } from '/portal/voice-lib/desk-view.mjs';
 import {
   createAriaVoiceAdapter,
+  createBargeInMonitor,
+  createNaturalTtsProvider,
+  createVoiceEarcons,
   formatDuration,
   friendlySourceLabel,
   preparePromptSuggestions,
   statusDisplayHeading,
-} from './aria-voice.mjs?v=20261219b';
+} from './aria-voice.mjs?v=20261219f';
 
 const ROLE_SCOPE_COPY = {
   customer: 'Own records only',
@@ -176,6 +179,9 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
   const identitySub = document.getElementById('chat-identity-sub');
   const infoAsOf = document.getElementById('chat-info-asof');
   const autoReadToggle = document.getElementById('chat-autoread-toggle');
+  const voiceEngineLabel = document.getElementById('chat-voice-engine-label');
+  const voiceRow = document.getElementById('chat-voice-row');
+  const voiceSelect = document.getElementById('chat-voice-select');
   const httBtn = document.getElementById('chat-htt-btn');
   const httCaption = document.getElementById('chat-htt-caption');
 
@@ -205,6 +211,27 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
   const recTimer = document.getElementById('chat-rec-timer');
   const recCancelBtn = document.getElementById('chat-rec-cancel');
   const recFinishBtn = document.getElementById('chat-rec-finish');
+  const recLiveBtn = document.getElementById('chat-rec-live-btn');
+  const liveVoiceBtn = document.getElementById('chat-live-voice-btn');
+  const liveView = document.getElementById('chat-live-view');
+  const liveBadge = document.getElementById('chat-live-badge');
+  const liveEnginePill = document.getElementById('chat-live-engine-pill');
+  const liveBargeInToggle = document.getElementById('chat-live-bargein-toggle');
+  const liveBargeInHint = document.getElementById('chat-live-bargein-hint');
+  const livePauseBtn = document.getElementById('chat-live-pause-btn');
+  const liveEndBtn = document.getElementById('chat-live-end-btn');
+  const liveOrbBtn = document.getElementById('chat-live-orb');
+  const liveBarsEl = document.getElementById('chat-live-bars');
+  const liveCaptionEl = document.getElementById('chat-live-caption');
+  const liveSubtextEl = document.getElementById('chat-live-subtext');
+  const liveSourcesEl = document.getElementById('chat-live-sources');
+  const liveConfirmRow = document.getElementById('chat-live-confirm-row');
+  const liveConfirmInput = document.getElementById('chat-live-confirm-input');
+  const liveConfirmSend = document.getElementById('chat-live-confirm-send');
+  const liveConfirmRetry = document.getElementById('chat-live-confirm-retry');
+  const livePrimaryBtn = document.getElementById('chat-live-primary-btn');
+  const liveTextBtn = document.getElementById('chat-live-text-btn');
+  const chatBodyWrap = panel?.querySelector('.chat-body-wrap') || null;
   const input = document.getElementById('chat-input');
   const micBtn = document.getElementById('chat-mic-btn');
   const sendBtn = document.getElementById('chat-send-btn');
@@ -230,6 +257,11 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
 
   // Map messageId -> { speakBtn, spokenNoteHost } for live playback icon syncing
   const responseCards = new Map();
+  // Deferred live answer so chat text never appears before ARIA actually begins speaking
+  let deferredLiveReply = null;
+  let bargeInEnabled = true;
+  let bargeInSupported = true;
+  let bargeInHandoffTimer = null;
 
   function announceSR(text) {
     if (!a11yAnnouncer || !text) return;
@@ -241,6 +273,218 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
 
   const rawStt = onDeviceSttProvider(globalThis);
   const rawTts = onDeviceTtsProvider(globalThis);
+  const earcons = createVoiceEarcons(globalThis);
+
+  // Organic 60fps compositor-only reactive jitter engine for Live Voice bars & ARIA orb
+  const liveBars = liveBarsEl ? [...liveBarsEl.querySelectorAll('span')] : [];
+  const barPhases = liveBars.map((_, i) => i * 0.67 + ((i * 19) % 7) * 0.29);
+  const barWeights = liveBars.map((_, i) => {
+    const mid = (liveBars.length - 1) / 2 || 1;
+    const dist = Math.abs(i - mid) / mid;
+    return Math.max(0.32, 1 - dist * dist * 0.68);
+  });
+  let meterRaf = null;
+  let meterTargetEnergy = 0;
+  let meterSmoothEnergy = 0;
+  let meterPhase = 'off';
+
+  function prefersReducedMotion() {
+    return Boolean(globalThis.window?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+  }
+
+  function applyStaticBars(level = 0.25) {
+    for (let i = 0; i < liveBars.length; i += 1) {
+      const sy = Math.max(0.18, Math.min(1, level * barWeights[i]));
+      liveBars[i].style.transform = `scaleY(${sy.toFixed(3)})`;
+      liveBars[i].style.opacity = String((0.45 + sy * 0.55).toFixed(2));
+    }
+    if (liveOrbBtn) liveOrbBtn.style.setProperty('--orb-energy', '0');
+  }
+
+  function stopLiveMeter() {
+    if (meterRaf !== null) {
+      cancelAnimationFrame(meterRaf);
+      meterRaf = null;
+    }
+    meterTargetEnergy = 0;
+    meterSmoothEnergy = 0;
+    applyStaticBars(0.22);
+  }
+
+  function startLiveMeter() {
+    if (prefersReducedMotion()) {
+      applyStaticBars(meterPhase === 'speaking' ? 0.68 : meterPhase === 'listening' ? 0.48 : 0.24);
+      return;
+    }
+    if (meterRaf !== null) return;
+    const step = (ts) => {
+      if (meterPhase === 'off' || meterPhase === 'paused') {
+        meterRaf = null;
+        applyStaticBars(0.2);
+        return;
+      }
+      const t = ts * 0.001;
+      // Smooth attack, natural acoustic release decay
+      const decay = meterPhase === 'speaking' ? 0.84 : 0.88;
+      meterSmoothEnergy = Math.max(meterTargetEnergy, meterSmoothEnergy * decay);
+      meterTargetEnergy *= 0.82;
+
+      const e = meterSmoothEnergy;
+      for (let i = 0; i < liveBars.length; i += 1) {
+        const w = barWeights[i];
+        const ph = barPhases[i];
+        let val = 0.18;
+        if (meterPhase === 'listening') {
+          const breath = 0.18 + 0.08 * Math.sin(t * 2.4 + ph * 0.5);
+          const jitter = Math.abs(Math.sin(t * 11.3 + ph) * 0.62 + Math.sin(t * 18.7 + ph * 1.4) * 0.38);
+          val = breath + e * w * (0.42 + 0.58 * jitter);
+        } else if (meterPhase === 'speaking') {
+          const syllabic = Math.abs(Math.sin(t * 9.6 + ph) * 0.55 + Math.sin(t * 16.4 + ph * 1.3) * 0.45);
+          const baseSpeech = Math.max(0.18, e);
+          val = 0.16 + baseSpeech * w * (0.45 + 0.65 * syllabic);
+        } else if (meterPhase === 'thinking' || meterPhase === 'connecting' || meterPhase === 'preparing') {
+          const sweep = 0.5 + 0.5 * Math.sin(t * 4.4 - i * 0.45);
+          val = 0.18 + 0.46 * w * sweep;
+        } else if (meterPhase === 'cooldown' || meterPhase === 'confirming') {
+          const gentle = 0.5 + 0.5 * Math.sin(t * 3.1 + ph * 0.4);
+          val = 0.16 + 0.24 * w * gentle;
+        }
+        const clamped = Math.max(0.16, Math.min(1, val));
+        liveBars[i].style.transform = `scaleY(${clamped.toFixed(3)})`;
+        liveBars[i].style.opacity = String((0.42 + clamped * 0.58).toFixed(2));
+      }
+      if (liveOrbBtn) {
+        liveOrbBtn.style.setProperty('--orb-energy', Math.min(1, e).toFixed(3));
+      }
+      meterRaf = requestAnimationFrame(step);
+    };
+    meterRaf = requestAnimationFrame(step);
+  }
+
+  function pushLiveEnergy(level) {
+    const n = Number(level);
+    if (Number.isFinite(n) && n > meterTargetEnergy) {
+      meterTargetEnergy = Math.min(1, Math.max(0, n));
+    }
+  }
+
+  function syncVoiceEngineUi(info) {
+    if (!info) return;
+    if (voiceEngineLabel) {
+      voiceEngineLabel.textContent = info.engine === 'kokoro-onnx'
+        ? 'Local Kokoro neural voice active (zero cloud audio).'
+        : info.engine === 'browser-local'
+          ? `Using ${info.label} for eligible answers.`
+          : 'Uses your device\'s local voice for eligible answers.';
+    }
+    if (liveEnginePill) {
+      liveEnginePill.textContent = info.engine === 'kokoro-onnx' ? 'Kokoro Neural' : 'On-device';
+    }
+    if (voiceRow && voiceSelect) {
+      const voices = Array.isArray(info.voices) ? info.voices : [];
+      if (info.engine === 'kokoro-onnx' && voices.length > 0) {
+        voiceSelect.replaceChildren();
+        for (const v of voices) {
+          const opt = document.createElement('option');
+          opt.value = v.id;
+          opt.textContent = v.label;
+          if (v.id === info.selectedVoice) opt.selected = true;
+          voiceSelect.append(opt);
+        }
+        voiceRow.hidden = false;
+      } else {
+        voiceRow.hidden = true;
+      }
+    }
+  }
+
+  const naturalTts = createNaturalTtsProvider({
+    fallbackTts: rawTts,
+    env: globalThis,
+    onEnergy: pushLiveEnergy,
+    onEngineInfo: syncVoiceEngineUi,
+  });
+
+  function updateBargeInHint(phase) {
+    if (!liveBargeInHint) return;
+    if (phase === 'speaking') {
+      liveBargeInHint.textContent = (bargeInEnabled && bargeInSupported)
+        ? 'Hands-free interrupt active — just start speaking, press Space, or tap the orb'
+        : 'Press Space or tap the orb to interrupt';
+    } else if (phase === 'thinking' || phase === 'preparing') {
+      liveBargeInHint.textContent = 'Preparing voice response — text appears when ARIA starts speaking';
+    } else if (phase === 'listening') {
+      liveBargeInHint.textContent = 'Speak naturally — ARIA replies automatically after you pause';
+    } else if (phase === 'paused') {
+      liveBargeInHint.textContent = 'Press Space or tap Resume to continue talking';
+    } else {
+      liveBargeInHint.textContent = 'On-device speech · private and evidence-backed';
+    }
+  }
+
+  function renderLiveSources(response) {
+    if (!liveSourcesEl) return;
+    liveSourcesEl.replaceChildren();
+    const sources = Array.isArray(response?.sources) ? response.sources : [];
+    if (!sources.length) {
+      liveSourcesEl.hidden = true;
+      return;
+    }
+    const isCustomer = currentUser?.role === 'customer';
+    for (const raw of sources.slice(0, 4)) {
+      const info = friendlySourceLabel(parseSource(raw), { isCustomer });
+      const pill = elNode('span', `cite-pill is-${info.kind}`);
+      pill.title = info.title;
+      pill.append(makeSvg(info.kind === 'db' ? ICONS.db : ICONS.doc, 'ic-xs'), document.createTextNode(info.label));
+      liveSourcesEl.append(pill);
+    }
+    liveSourcesEl.hidden = false;
+  }
+
+  function clearLiveSources() {
+    if (!liveSourcesEl) return;
+    liveSourcesEl.replaceChildren();
+    liveSourcesEl.hidden = true;
+  }
+
+  function flushDeferredLiveReply() {
+    if (!deferredLiveReply || deferredLiveReply.flushed) return null;
+    deferredLiveReply.flushed = true;
+    const item = deferredLiveReply;
+    deferredLiveReply = null;
+    appendAssistantCard(
+      { response: item.response },
+      { metaOverride: item.meta, msgIdOverride: item.msgId, skipVoiceAuto: true },
+    );
+    return item.msgId;
+  }
+
+  const bargeInMonitor = createBargeInMonitor({
+    env: globalThis,
+    onBargeIn: () => {
+      if (!voiceAdapter) return;
+      const st = voiceAdapter.getState();
+      if (!st.liveActive || st.livePhase !== 'speaking') return;
+      if (bargeInHandoffTimer !== null) clearTimeout(bargeInHandoffTimer);
+      // Brief 65ms handoff so browser releases monitor audio track cleanly before STT opens
+      bargeInHandoffTimer = setTimeout(() => {
+        bargeInHandoffTimer = null;
+        voiceAdapter.interruptLiveSpeaking();
+      }, 65);
+    },
+    onStatus: ({ supported }) => {
+      if (supported === false) bargeInSupported = false;
+      updateBargeInHint(voiceAdapter?.getState?.().livePhase || 'off');
+    },
+  });
+
+  function stopBargeInMonitor() {
+    if (bargeInHandoffTimer !== null) {
+      clearTimeout(bargeInHandoffTimer);
+      bargeInHandoffTimer = null;
+    }
+    bargeInMonitor.stop();
+  }
 
   const portalAsk = async (request, { signal } = {}) => {
     lastMeta = null;
@@ -290,7 +534,7 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
   voiceAdapter = createAriaVoiceAdapter({
     controller,
     stt: rawStt,
-    tts: rawTts,
+    tts: naturalTts,
     speechDecision,
     normalizeTranscript,
     decideUtterance,
@@ -308,16 +552,37 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
       autoReadToggle.setAttribute('aria-checked', String(Boolean(enabled)));
     },
     onAnnounce: announceSR,
+    onLiveSubmit: (questionText) => {
+      input.value = '';
+      resizeInput();
+      syncSendState();
+      controller.submitTyped(questionText);
+    },
+    onLiveTone: (kind) => {
+      if (!prefersReducedMotion()) earcons.play(kind);
+    },
+    onLiveEnergy: pushLiveEnergy,
+    onLiveReveal: ({ response }) => {
+      flushDeferredLiveReply();
+      renderLiveSources(response);
+    },
   });
 
   let wasRecordingUi = false;
+  let wasLiveUi = false;
+  let lastLivePhase = 'off';
   function renderVoiceState(st) {
-    const isRecording = st.state === 'listening' || st.state === 'finishing';
-    const isChecking = st.state === 'checking';
+    const isLive = Boolean(st.liveActive);
+    const isRecording = !isLive && (st.state === 'listening' || st.state === 'finishing');
+    const isChecking = st.state === 'checking' || st.livePhase === 'connecting';
 
     composeView.hidden = isRecording;
     recordingView.hidden = !isRecording;
+    if (liveView) liveView.hidden = !isLive;
     composerShell.classList.toggle('is-recording', isRecording);
+    panel?.classList.toggle('is-live-voice', isLive);
+    if (chatBodyWrap) chatBodyWrap.inert = isLive;
+    if (form) form.inert = isLive;
 
     if (isRecording) {
       recLabel.textContent = st.liveTranscript || (st.state === 'finishing' ? 'Finalizing transcript…' : 'ARIA is listening…');
@@ -329,10 +594,138 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
     }
     wasRecordingUi = isRecording;
 
+    if (liveView && isLive) {
+      const phase = st.livePhase || 'listening';
+      const phaseChanged = phase !== lastLivePhase;
+      liveView.dataset.phase = phase;
+      meterPhase = phase;
+
+      // Start hands-free AEC barge-in ONLY while ARIA is actively speaking; stop immediately otherwise
+      if (phaseChanged) {
+        if (phase === 'speaking' && bargeInEnabled && bargeInSupported) {
+          bargeInMonitor.start();
+        } else {
+          stopBargeInMonitor();
+        }
+        if (phase === 'listening' || phase === 'thinking' || phase === 'preparing' || phase === 'connecting') {
+          clearLiveSources();
+        }
+      }
+      lastLivePhase = phase;
+
+      const phaseBadge = {
+        connecting: 'Connecting…',
+        listening: 'Listening',
+        confirming: st.livePendingConfirm ? 'Confirm transcript' : 'Sending…',
+        thinking: 'Thinking',
+        preparing: 'Thinking',
+        speaking: 'ARIA speaking',
+        cooldown: 'Your turn…',
+        paused: 'Paused',
+      };
+      if (liveBadge) liveBadge.textContent = phaseBadge[phase] || 'Live Voice';
+
+      if (liveCaptionEl) {
+        // Never show premature answer text during thinking/preparing — only once speaking begins
+        const defaultCaption = phase === 'listening'
+          ? 'Listening…'
+          : (phase === 'thinking' || phase === 'preparing')
+            ? 'Checking LaneSure evidence…'
+            : phase === 'cooldown'
+              ? 'Ready for your follow-up…'
+              : phase === 'paused'
+                ? 'Live voice paused'
+                : 'Connecting on-device voice…';
+        liveCaptionEl.textContent = (phase === 'thinking' || phase === 'preparing')
+          ? defaultCaption
+          : (st.liveCaption || defaultCaption);
+        liveCaptionEl.classList.toggle('is-speaking-text', phase === 'speaking' && Boolean(st.liveCaption));
+      }
+      if (liveSubtextEl) {
+        liveSubtextEl.textContent = st.liveSubtext || '';
+      }
+      updateBargeInHint(phase);
+
+      if (livePauseBtn) {
+        livePauseBtn.textContent = phase === 'paused' ? 'Resume' : 'Pause';
+        livePauseBtn.setAttribute('aria-label', phase === 'paused' ? 'Resume live voice' : 'Pause live voice');
+      }
+      if (liveOrbBtn) {
+        liveOrbBtn.setAttribute(
+          'aria-label',
+          phase === 'speaking'
+            ? 'Interrupt ARIA and speak'
+            : phase === 'paused'
+              ? 'Resume listening'
+              : (phase === 'thinking' || phase === 'preparing')
+                ? 'Stop and ask another question'
+                : 'ARIA is listening',
+        );
+      }
+
+      const needsConfirm = phase === 'confirming' && Boolean(st.livePendingConfirm);
+      if (liveConfirmRow && liveConfirmInput) {
+        liveConfirmRow.hidden = !needsConfirm;
+        if (needsConfirm && document.activeElement !== liveConfirmInput) {
+          liveConfirmInput.value = st.livePendingConfirm;
+        }
+      }
+
+      if (livePrimaryBtn) {
+        if (phase === 'speaking') {
+          livePrimaryBtn.hidden = false;
+          livePrimaryBtn.disabled = false;
+          livePrimaryBtn.textContent = 'Interrupt & speak';
+        } else if (phase === 'thinking' || phase === 'preparing') {
+          livePrimaryBtn.hidden = false;
+          livePrimaryBtn.disabled = false;
+          livePrimaryBtn.textContent = 'Stop & ask again';
+        } else if (phase === 'paused') {
+          livePrimaryBtn.hidden = false;
+          livePrimaryBtn.disabled = false;
+          livePrimaryBtn.textContent = 'Resume listening';
+        } else if (phase === 'listening' && st.liveTranscript) {
+          livePrimaryBtn.hidden = false;
+          livePrimaryBtn.disabled = false;
+          livePrimaryBtn.textContent = 'Send now';
+        } else if (phase === 'cooldown') {
+          livePrimaryBtn.hidden = false;
+          livePrimaryBtn.disabled = false;
+          livePrimaryBtn.textContent = 'Speak now';
+        } else {
+          livePrimaryBtn.hidden = true;
+        }
+      }
+
+      if (phase === 'paused') {
+        stopLiveMeter();
+      } else {
+        startLiveMeter();
+      }
+
+      if (!wasLiveUi && !st.interimOnly && liveOrbBtn) {
+        liveOrbBtn.focus({ preventScroll: true });
+      }
+    } else if (wasLiveUi) {
+      lastLivePhase = 'off';
+      meterPhase = 'off';
+      stopBargeInMonitor();
+      stopLiveMeter();
+      clearLiveSources();
+      flushDeferredLiveReply();
+      if (liveView) liveView.dataset.phase = 'off';
+      if (!isWelcomeShowing()) scrollToBottom(false);
+    }
+    wasLiveUi = isLive;
+
     micBtn.classList.toggle('is-checking', isChecking);
     micBtn.setAttribute('aria-busy', String(isChecking));
     micBtn.disabled = isChecking || st.state === 'installing';
     micBtn.setAttribute('aria-label', isChecking ? 'Checking microphone availability' : 'Speak to ARIA');
+    if (liveVoiceBtn) {
+      liveVoiceBtn.classList.toggle('is-checking', st.livePhase === 'connecting');
+      liveVoiceBtn.disabled = isChecking || st.state === 'installing';
+    }
 
     if (st.state !== 'review') {
       reviewBar.hidden = true;
@@ -517,7 +910,8 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
     const target = Boolean(next);
     if (!target && isOpen) {
       savedScrollTop = isWelcomeShowing() ? null : messagesEl.scrollTop;
-      // Stop any active microphone capture if the user minimizes ARIA
+      // Stop any active microphone capture or live voice loop if the user minimizes ARIA
+      voiceAdapter.stopLiveConversation({ announce: false, silent: true });
       voiceAdapter.cancelDictation({ restoreDraft: true, announce: false });
       voiceAdapter.abortHoldToTalk();
     }
@@ -787,11 +1181,11 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
     return OUTCOME_COPY[outcome]?.label || 'Response';
   }
 
-  function appendAssistantCard({ response }) {
+  function appendAssistantCard({ response }, { metaOverride = undefined, msgIdOverride = null, skipVoiceAuto = false } = {}) {
     const shouldFollow = isNearBottom();
     removePending();
 
-    const meta = lastMeta;
+    const meta = metaOverride !== undefined ? metaOverride : lastMeta;
     const isCustomer = currentUser?.role === 'customer';
     const isConversational = !response.refused && meta?.outcome === 'conversational';
     const outcome = isConversational ? 'conversational' : classifyReply(response);
@@ -802,7 +1196,7 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
     const friendlyHeading = statusDisplayHeading(response, meta);
     const checks = groundingChecks(response);
     const speakGate = speechDecision(response);
-    const msgId = `aria-msg-${++messageSeq}`;
+    const msgId = msgIdOverride || `aria-msg-${++messageSeq}`;
 
     // Track active case context when a claim ID is answered (not refused)
     if (!response.refused) {
@@ -836,6 +1230,7 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
       speakBtn.setAttribute('aria-pressed', 'false');
       speakBtn.append(makeSvg(ICONS.volume, 'ic-xs'));
       speakBtn.addEventListener('click', async () => {
+        naturalTts.unlockAudio();
         const res = await voiceAdapter.speakResponse(msgId, response, { automatic: false });
         if (res.spoken) markCardSpoken(msgId);
       });
@@ -974,11 +1369,15 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
       updateScrollCue();
     }
 
-    // Optional automatic read-aloud (only when user explicitly enabled the preference)
-    if (voiceAdapter.getState().autoReadAloud && speakGate.speak) {
-      voiceAdapter.speakResponse(msgId, response, { automatic: true }).then((res) => {
-        if (res.spoken) markCardSpoken(msgId);
-      });
+    // Optional standalone auto-read when NOT in Live Voice mode (Live Voice handles synchronized
+    // speech + deferred reveal directly inside onEvent('answer')).
+    if (!skipVoiceAuto) {
+      const vState = voiceAdapter.getState();
+      if (!vState.liveActive && vState.autoReadAloud && speakGate.speak) {
+        voiceAdapter.speakResponse(msgId, response, { automatic: true }).then((res) => {
+          if (res.spoken) markCardSpoken(msgId);
+        });
+      }
     }
   }
 
@@ -1041,11 +1440,23 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
       case 'answer':
         setBusy(false);
         statusEl.textContent = '';
-        appendAssistantCard(d);
+        if (voiceAdapter.getState().liveActive) {
+          // Hold back rendering the text card until audio actually begins playing (onLiveReveal),
+          // so the text never spoils ARIA's voice before Kokoro/TTS starts speaking.
+          const msgId = `aria-msg-${++messageSeq}`;
+          deferredLiveReply = { msgId, response: d.response, meta: lastMeta, flushed: false };
+          voiceAdapter.handleLiveAnswer(msgId, d.response).then((res) => {
+            flushDeferredLiveReply();
+            if (res?.spoken) markCardSpoken(msgId);
+          });
+        } else {
+          appendAssistantCard(d);
+        }
         break;
       case 'cancelled':
         removePending();
         setBusy(false);
+        voiceAdapter.handleLiveError('Stopped — tap Resume to speak again.');
         statusEl.textContent = 'Stopped.';
         setTimeout(() => {
           if (statusEl.textContent === 'Stopped.') statusEl.textContent = '';
@@ -1056,9 +1467,11 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
         if (d.stage === 'ask') {
           statusEl.textContent = '';
           appendErrorCard("ARIA couldn't connect. Please try again.");
+          voiceAdapter.handleLiveError("ARIA couldn't connect — tap Resume to try again.");
         } else if (d.stage === 'contract') {
           statusEl.textContent = '';
           appendErrorCard('The reply did not match the /ask contract and was withheld.');
+          voiceAdapter.handleLiveError('Reply withheld for safety — tap Resume to continue.');
         } else {
           renderVoiceNotice({
             kind: 'fallback',
@@ -1118,11 +1531,113 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
     }
   });
 
-  // Bottom microphone tap-to-dictate controls
+  // Bottom microphone tap-to-dictate & Live Conversational Voice controls
   micBtn.addEventListener('click', () => {
     setInfoPopover(false);
     setPromptsDrawer(false);
     voiceAdapter.startDictation({ currentDraft: input.value });
+  });
+
+  liveVoiceBtn?.addEventListener('click', () => {
+    naturalTts.unlockAudio();
+    earcons.unlock();
+    setInfoPopover(false);
+    setPromptsDrawer(false);
+    voiceAdapter.startLiveConversation();
+  });
+
+  recLiveBtn?.addEventListener('click', () => {
+    naturalTts.unlockAudio();
+    earcons.unlock();
+    voiceAdapter.startLiveConversation();
+  });
+
+  livePauseBtn?.addEventListener('click', () => {
+    if (voiceAdapter.getState().livePhase === 'paused') {
+      naturalTts.unlockAudio();
+      earcons.unlock();
+      voiceAdapter.resumeLiveConversation();
+    } else {
+      voiceAdapter.pauseLiveConversation();
+    }
+  });
+
+  liveEndBtn?.addEventListener('click', () => {
+    voiceAdapter.stopLiveConversation({ announce: true });
+    if (!isTouchOrSmallViewport()) input.focus({ preventScroll: true });
+  });
+
+  liveTextBtn?.addEventListener('click', () => {
+    voiceAdapter.stopLiveConversation({ announce: false });
+    if (!isTouchOrSmallViewport()) input.focus({ preventScroll: true });
+  });
+
+  liveBargeInToggle?.addEventListener('click', () => {
+    bargeInEnabled = !bargeInEnabled;
+    liveBargeInToggle.setAttribute('aria-pressed', String(bargeInEnabled));
+    liveBargeInToggle.classList.toggle('is-bargein-on', bargeInEnabled);
+    liveBargeInToggle.textContent = bargeInEnabled ? 'Auto-interrupt' : 'Manual interrupt';
+    const phase = voiceAdapter.getState().livePhase;
+    if (bargeInEnabled && phase === 'speaking' && bargeInSupported) {
+      bargeInMonitor.start();
+    } else {
+      stopBargeInMonitor();
+    }
+    updateBargeInHint(phase);
+  });
+
+  const handleLiveStageTap = () => {
+    const phase = voiceAdapter.getState().livePhase;
+    if (phase === 'speaking' || phase === 'thinking' || phase === 'preparing' || phase === 'cooldown') {
+      stopBargeInMonitor();
+      naturalTts.unlockAudio();
+      earcons.unlock();
+      voiceAdapter.interruptLiveSpeaking();
+    } else if (phase === 'paused' || phase === 'confirming') {
+      naturalTts.unlockAudio();
+      earcons.unlock();
+      voiceAdapter.resumeLiveConversation();
+    }
+  };
+  liveOrbBtn?.addEventListener('click', handleLiveStageTap);
+  liveBarsEl?.addEventListener('click', handleLiveStageTap);
+
+  livePrimaryBtn?.addEventListener('click', () => {
+    naturalTts.unlockAudio();
+    earcons.unlock();
+    const phase = voiceAdapter.getState().livePhase;
+    if (phase === 'speaking' || phase === 'thinking' || phase === 'preparing' || phase === 'cooldown') {
+      stopBargeInMonitor();
+      voiceAdapter.interruptLiveSpeaking();
+    } else if (phase === 'paused') {
+      voiceAdapter.resumeLiveConversation();
+    } else if (phase === 'listening') {
+      voiceAdapter.sendLiveNow();
+    }
+  });
+
+  liveConfirmSend?.addEventListener('click', () => {
+    naturalTts.unlockAudio();
+    voiceAdapter.confirmLiveTranscript(liveConfirmInput?.value || '');
+  });
+
+  liveConfirmInput?.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (event.isComposing || event.keyCode === 229) return;
+      naturalTts.unlockAudio();
+      voiceAdapter.confirmLiveTranscript(liveConfirmInput.value);
+    }
+  });
+
+  liveConfirmRetry?.addEventListener('click', () => {
+    naturalTts.unlockAudio();
+    earcons.unlock();
+    voiceAdapter.resumeLiveConversation();
+  });
+
+  voiceSelect?.addEventListener('change', () => {
+    naturalTts.setVoice(voiceSelect.value);
   });
 
   recCancelBtn.addEventListener('click', () => {
@@ -1147,7 +1662,12 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
   infoBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     setPromptsDrawer(false);
-    setInfoPopover(infoPopover.hidden);
+    const opening = infoPopover.hidden;
+    setInfoPopover(opening);
+    if (opening) {
+      // Refresh local TTS status lazily when user opens Voice Preferences
+      naturalTts.available().catch(() => {});
+    }
   });
   infoCloseBtn.addEventListener('click', () => setInfoPopover(false, { restoreFocus: true }));
 
@@ -1224,7 +1744,17 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
     if (event.key === 'Escape') {
       if (document.querySelector('dialog[open]')) return;
 
-      // Priority 1: cancel active dictation or hold-to-talk
+      // Priority 1: interrupt speaking or exit live voice / cancel active dictation or hold-to-talk
+      const liveNow = voiceAdapter.getState();
+      if (liveNow.liveActive) {
+        stopBargeInMonitor();
+        if (liveNow.livePhase === 'speaking' || liveNow.livePhase === 'preparing') {
+          voiceAdapter.interruptLiveSpeaking();
+        } else {
+          voiceAdapter.stopLiveConversation({ announce: true });
+        }
+        return;
+      }
       if (voiceAdapter.cancelDictation({ restoreDraft: true })) return;
       if (voiceAdapter.abortHoldToTalk()) return;
 
@@ -1245,6 +1775,17 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
       const stopped = controller.interrupt('escape');
       if (!stopped && isOpen && !isDocked) {
         setOpen(false, { restoreFocus: true });
+      }
+    } else if (event.key === ' ' && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      const liveNow = voiceAdapter.getState();
+      if (isOpen && liveNow.liveActive) {
+        const active = document.activeElement;
+        const inField = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT');
+        const onOtherBtn = active && active.tagName === 'BUTTON' && active !== liveOrbBtn;
+        if (!inField && !onOtherBtn) {
+          event.preventDefault();
+          handleLiveStageTap();
+        }
       }
     } else if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey) {
       const active = document.activeElement;
@@ -1272,6 +1813,8 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
   }
 
   function setSession(user, prompts = [], { asOf = '2026-12-18', hasPolicies = true, hasClaims = true } = {}) {
+    deferredLiveReply = null;
+    stopBargeInMonitor();
     voiceAdapter.resetSession({ preservePrefs: false });
     controller.interrupt('session_changed');
     controller.disableVoice();
@@ -1304,6 +1847,7 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
     setOpen(true, { focusInput: !autoSend });
     setPromptsDrawer(false);
     setInfoPopover(false);
+    voiceAdapter.stopLiveConversation({ announce: false, silent: true });
     voiceAdapter.cancelDictation({ restoreDraft: false, announce: false });
     voiceAdapter.abortHoldToTalk();
     if (autoSend) {
@@ -1321,6 +1865,8 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
   }
 
   function clearSession() {
+    deferredLiveReply = null;
+    stopBargeInMonitor();
     voiceAdapter.resetSession({ preservePrefs: false });
     controller.interrupt('logout');
     controller.disableVoice();

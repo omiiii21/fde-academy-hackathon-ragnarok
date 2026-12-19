@@ -258,6 +258,25 @@ QUERIES: dict[str, str] = {
         ") "
         "ORDER BY c.loss_date DESC, c.claim_no DESC LIMIT :limit"
     ),
+    "portal_sla_grievances": (
+        "SELECT grievance_id, claim_no, raised_on, channel, status "
+        "FROM grievances WHERE raised_on <= :as_of "
+        "ORDER BY raised_on ASC, grievance_id ASC"
+    ),
+    "portal_sla_open_claims": (
+        "SELECT c.claim_no, c.loss_date, c.intimation_date, c.status, c.last_updated, "
+        "c.estimate_amount, c.loss_city, c.fraud_flag, p.wording_version, "
+        "(SELECT MAX(s.survey_date) FROM surveys s WHERE s.claim_no = c.claim_no AND s.survey_date <= :as_of) AS last_survey_date "
+        "FROM claims c JOIN policies p ON p.policy_no = c.policy_no "
+        "WHERE c.loss_date <= :as_of AND c.intimation_date <= :as_of "
+        "AND c.status IN ('intimated', 'surveyed', 'assessed', 'approved', 'referred') "
+        "ORDER BY c.last_updated ASC, c.claim_no ASC"
+    ),
+    "portal_sla_intimation_window": (
+        "SELECT p.wording_version, c.loss_date, c.intimation_date "
+        "FROM claims c JOIN policies p ON p.policy_no = c.policy_no "
+        "WHERE c.loss_date <= :as_of AND c.intimation_date <= :as_of"
+    ),
 }
 
 # Tables each query reads, for citation checks ("database: <tables>").

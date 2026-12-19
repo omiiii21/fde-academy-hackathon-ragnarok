@@ -16,9 +16,13 @@ import { onDeviceSttProvider, onDeviceTtsProvider } from '../voice/static/provid
 import { parseSource } from '../voice/static/desk-view.mjs';
 import {
   createAriaVoiceAdapter,
+  createBargeInMonitor,
+  createNaturalTtsProvider,
   formatDuration,
   friendlySourceLabel,
+  pickNaturalLocalVoice,
   preparePromptSuggestions,
+  splitSpokenSentences,
   statusDisplayHeading,
 } from '../app/static/portal/aria-voice.mjs';
 
@@ -147,14 +151,15 @@ function makeHarness({ sttOpts = {}, ttsOpts = {}, srClass = null, askFn = null 
     clearIntervalFn: (id) => {
       timerCallbacks = timerCallbacks.filter((t) => t.id !== id);
     },
-    setTimeoutFn: (fn) => {
+    setTimeoutFn: (fn, ms) => {
       const id = nextTimerId++;
-      timerCallbacks.push({ id, fn, kind: 'timeout' });
+      timerCallbacks.push({ id, fn, ms, kind: 'timeout' });
       return id;
     },
     clearTimeoutFn: (id) => {
       timerCallbacks = timerCallbacks.filter((t) => t.id !== id);
     },
+    randomFn: () => 0.5,
     onStateChange: (s) => states.push(s),
     onTranscriptReady: (t) => transcripts.push(t),
     onRestoreDraft: (d) => restoredDrafts.push(d),
@@ -167,6 +172,12 @@ function makeHarness({ sttOpts = {}, ttsOpts = {}, srClass = null, askFn = null 
     for (const t of [...timerCallbacks]) {
       if (t.kind === 'interval') t.fn();
     }
+  };
+
+  const flushTimeouts = () => {
+    const pending = timerCallbacks.filter((t) => t.kind === 'timeout');
+    timerCallbacks = timerCallbacks.filter((t) => t.kind !== 'timeout');
+    for (const t of pending) t.fn();
   };
 
   return {
@@ -183,6 +194,7 @@ function makeHarness({ sttOpts = {}, ttsOpts = {}, srClass = null, askFn = null 
     playbackEvents,
     autoReadEvents,
     tickInterval,
+    flushTimeouts,
   };
 }
 
@@ -687,4 +699,447 @@ test('official LaneSure logo and shield-only favicon replace generic shield acro
 
   // ARIA keeps its own distinct icon
   assert.equal(html.includes('/portal/static/assets/aria-icon.png'), true);
+});
+
+test('live conversational voice flow: listen -> auto-send -> speak -> jittered callback -> auto-resume listening', async () => {
+  const h = makeHarness({ ttsOpts: { defer: true } });
+  const liveSubmitted = [];
+  const tones = [];
+  const energies = [];
+
+  // Build dedicated live adapter wired to capture live submit + tones + energy
+  let timers = [];
+  let nextId = 1;
+  const liveAdapter = createAriaVoiceAdapter({
+    controller: h.controller,
+    stt: h.stt,
+    tts: h.tts,
+    speechDecision,
+    normalizeTranscript,
+    decideUtterance,
+    randomFn: () => 0.7,
+    setTimeoutFn: (fn, ms) => {
+      const id = nextId++;
+      timers.push({ id, fn, ms });
+      return id;
+    },
+    clearTimeoutFn: (id) => { timers = timers.filter((t) => t.id !== id); },
+    onLiveSubmit: (q) => liveSubmitted.push(q),
+    onLiveTone: (k) => tones.push(k),
+    onLiveEnergy: (e) => energies.push(e),
+  });
+  const flushTimers = () => {
+    const cur = [...timers];
+    timers = [];
+    for (const t of cur) t.fn();
+  };
+
+  const started = await liveAdapter.startLiveConversation();
+  assert.equal(started.started, true);
+  assert.equal(liveAdapter.getState().livePhase, 'listening');
+  assert.equal(h.stt.startCount, 1);
+  assert.equal(tones.at(-1), 'listen');
+
+  // Interim speech injects live energy and arms silence-finalize timer
+  h.stt.emitInterim('what is the status of claim cl 26 0003158');
+  assert.ok(energies.length >= 1 && energies[0] > 0.3);
+
+  // Final confident utterance -> brief confirming handoff -> auto-submits cleanly once
+  h.stt.emitFinal('what is the status of claim cl 26 0003158', 0.94);
+  assert.equal(liveAdapter.getState().livePhase, 'confirming');
+  assert.equal(liveSubmitted.length, 0);
+  flushTimers();
+  assert.equal(liveAdapter.getState().livePhase, 'thinking');
+  assert.deepEqual(liveSubmitted, ['what is the status of claim CL-26-0003158']);
+
+  // Verified answer arrives -> ARIA speaks aloud -> finishes -> cooldown callback -> auto-listens for Turn 2
+  const handlePromise = liveAdapter.handleLiveAnswer('m-live-1', {
+    answer: 'Claim CL-26-0003158 is assessed.',
+    value: 'assessed',
+    sources: ['database: claims'],
+    refused: false,
+  });
+  await flushMicrotasks();
+  assert.equal(liveAdapter.getState().livePhase, 'speaking');
+  assert.equal(h.tts.spoken.length, 1);
+
+  h.tts.finishSpeak();
+  const ansRes = await handlePromise;
+  assert.equal(ansRes.spoken, true);
+  assert.equal(liveAdapter.getState().livePhase, 'cooldown');
+
+  // After jittered echo-guard cooldown, ARIA automatically resumes listening for Turn 2
+  flushTimers();
+  assert.equal(liveAdapter.getState().livePhase, 'listening');
+  assert.equal(h.stt.startCount, 2);
+
+  // Barge-in during Turn 2 speaking immediately stops TTS and reopens mic
+  h.stt.emitFinal('how much is payable', 0.93);
+  flushTimers();
+  const p2 = liveAdapter.handleLiveAnswer('m-live-2', {
+    answer: 'The estimated payable amount is ₹35,970.',
+    value: 35970,
+    sources: ['database: claims'],
+    refused: false,
+  });
+  await flushMicrotasks();
+  assert.equal(liveAdapter.getState().livePhase, 'speaking');
+  assert.equal(liveAdapter.interruptLiveSpeaking(), true);
+  await p2;
+  assert.equal(liveAdapter.getState().livePhase, 'listening');
+  assert.equal(h.stt.startCount, 3);
+});
+
+test('live voice guards low-confidence transcripts, blocks sensitive TTS, recovers from silence, and cleans up on reset', async () => {
+  const h = makeHarness({ ttsOpts: { defer: true } });
+  const liveSubmitted = [];
+  let timers = [];
+  let nextId = 1;
+  const liveAdapter = createAriaVoiceAdapter({
+    controller: h.controller,
+    stt: h.stt,
+    tts: h.tts,
+    speechDecision,
+    normalizeTranscript,
+    decideUtterance,
+    randomFn: () => 0.5,
+    setTimeoutFn: (fn) => { const id = nextId++; timers.push({ id, fn }); return id; },
+    clearTimeoutFn: (id) => { timers = timers.filter((t) => t.id !== id); },
+    onLiveSubmit: (q) => liveSubmitted.push(q),
+  });
+  const flushTimers = () => {
+    const cur = [...timers];
+    timers = [];
+    for (const t of cur) t.fn();
+  };
+
+  await liveAdapter.startLiveConversation();
+
+  // 1. Low-confidence speech pauses in confirming instead of auto-sending wrong claim numbers
+  h.stt.emitFinal('claim cl 26 0003158', 0.41);
+  assert.equal(liveAdapter.getState().livePhase, 'confirming');
+  assert.equal(liveAdapter.getState().livePendingConfirm, 'claim CL-26-0003158');
+  assert.equal(liveSubmitted.length, 0);
+
+  // User confirms edited text -> submits once
+  assert.equal(liveAdapter.confirmLiveTranscript('status of claim CL-26-0003158'), true);
+  assert.deepEqual(liveSubmitted, ['status of claim CL-26-0003158']);
+
+  // 2. Sensitive unmasked PII answer is NEVER spoken aloud, yet still resumes live loop cleanly
+  const blocked = await liveAdapter.handleLiveAnswer('m-priv', {
+    answer: 'Policyholder phone is +91 98200 12345.',
+    value: '+91 98200 12345',
+    sources: ['database: customers'],
+    refused: false,
+  });
+  assert.equal(blocked.spoken, false);
+  assert.equal(h.tts.spoken.length, 0);
+  assert.equal(liveAdapter.getState().livePhase, 'cooldown');
+  flushTimers();
+  assert.equal(liveAdapter.getState().livePhase, 'listening');
+
+  // 3. Consecutive silent timeouts recover twice then pause cleanly instead of crashing out
+  h.stt.emitError('no-speech');
+  assert.equal(liveAdapter.getState().livePhase, 'cooldown');
+  flushTimers();
+  assert.equal(liveAdapter.getState().livePhase, 'listening');
+  h.stt.emitError('no-speech');
+  flushTimers();
+  assert.equal(liveAdapter.getState().livePhase, 'listening');
+  h.stt.emitError('no-speech');
+  assert.equal(liveAdapter.getState().livePhase, 'paused');
+
+  // 4. Logout/reset exits live mode immediately and drops late callbacks
+  liveAdapter.resetSession({ preservePrefs: false });
+  assert.equal(liveAdapter.getState().liveActive, false);
+  assert.equal(liveAdapter.getState().livePhase, 'off');
+  h.stt.emitFinal('stale after logout', 0.99);
+  assert.equal(liveSubmitted.length, 1);
+});
+
+test('DDIA-Tutor-inspired natural voice picker filters robotic voices and splits spoken sentences safely', async () => {
+  const voices = [
+    { name: 'Albert', voiceURI: 'com.apple.speech.synthesis.voice.Albert', lang: 'en-US', localService: true },
+    { name: 'Eddy (English (India))', voiceURI: 'com.apple.eloquence.en-IN.Eddy', lang: 'en-IN', localService: true },
+    { name: 'Rishi', voiceURI: 'com.apple.voice.compact.en-IN.Rishi', lang: 'en-IN', localService: true },
+    { name: 'Samantha (Enhanced)', voiceURI: 'com.apple.voice.enhanced.en-US.Samantha', lang: 'en-US', localService: true },
+    { name: 'Cloud Neural', voiceURI: 'cloud', lang: 'en-IN', localService: false },
+  ];
+  const picked = pickNaturalLocalVoice(voices);
+  assert.equal(picked?.name, 'Samantha (Enhanced)');
+
+  // Abbreviation and decimal safe sentence chunking
+  const chunks = splitSpokenSentences('Under Wording v5, Rs. 5,000 is the cap, e.g. for 1.5 litres. Labour is not depreciated.');
+  assert.deepEqual(chunks, [
+    'Under Wording v5, Rs. 5,000 is the cap, e.g. for 1.5 litres.',
+    'Labour is not depreciated.',
+  ]);
+
+  // Natural TTS provider detects Kokoro endpoint availability cleanly without crashing when unavailable
+  const ttsOffline = createNaturalTtsProvider({
+    fetchFn: async () => ({ ok: false, status: 503 }),
+    env: { speechSynthesis: { getVoices: () => voices, cancel: () => {}, speak: () => {} }, SpeechSynthesisUtterance: class {} },
+  });
+  const cap = await ttsOffline.available();
+  assert.equal(cap.ok, true);
+  assert.equal(cap.engine, 'browser-local');
+  assert.equal(cap.voice, 'Samantha (Enhanced)');
+});
+
+test('live voice restarts cleanly after End, handles Chrome confidence=0, retries unexpected abort, and pauses if preempted', async () => {
+  const h = makeHarness({ ttsOpts: { defer: true } });
+  const liveSubmitted = [];
+  let timers = [];
+  let nextId = 1;
+  const liveAdapter = createAriaVoiceAdapter({
+    controller: h.controller,
+    stt: h.stt,
+    tts: h.tts,
+    speechDecision,
+    normalizeTranscript,
+    decideUtterance,
+    randomFn: () => 0.5,
+    setTimeoutFn: (fn) => { const id = nextId++; timers.push({ id, fn }); return id; },
+    clearTimeoutFn: (id) => { timers = timers.filter((t) => t.id !== id); },
+    onLiveSubmit: (q) => liveSubmitted.push(q),
+  });
+  const flushTimers = () => {
+    const cur = [...timers];
+    timers = [];
+    for (const t of cur) t.fn();
+  };
+
+  // 1. Start Live -> End -> Start Live AGAIN (the fast-path sttCap restart bug!)
+  const first = await liveAdapter.startLiveConversation();
+  assert.equal(first.started, true);
+  assert.equal(liveAdapter.getState().livePhase, 'listening');
+
+  assert.equal(liveAdapter.stopLiveConversation({ announce: false }), true);
+  assert.equal(liveAdapter.getState().livePhase, 'off');
+  assert.equal(liveAdapter.getState().liveActive, false);
+
+  const second = await liveAdapter.startLiveConversation();
+  assert.equal(second.started, true);
+  assert.equal(liveAdapter.getState().liveActive, true);
+  assert.equal(liveAdapter.getState().livePhase, 'listening');
+
+  // 2. Chrome on-device SODA confidence=0 ('confidence_unknown') flows hands-free instead of pausing in confirm
+  h.stt.emitFinal('recent settlement payouts', 0);
+  assert.equal(liveAdapter.getState().livePhase, 'confirming');
+  assert.equal(liveAdapter.getState().livePendingConfirm, '');
+  flushTimers();
+  assert.equal(liveAdapter.getState().livePhase, 'thinking');
+  assert.deepEqual(liveSubmitted, ['recent settlement payouts']);
+
+  // 3. Unexpected browser 'aborted' during active listening retries cleanly once instead of hanging forever
+  const pAns = liveAdapter.handleLiveAnswer('m-restart-1', {
+    answer: 'You have 3 recent settlement payouts.',
+    value: 61080,
+    sources: ['database: payments'],
+    refused: false,
+  });
+  await flushMicrotasks();
+  h.tts.finishSpeak();
+  await pAns;
+  flushTimers();
+  assert.equal(liveAdapter.getState().livePhase, 'listening');
+  const startsBeforeAbort = h.stt.startCount;
+
+  h.stt.emitError('aborted');
+  assert.equal(liveAdapter.getState().livePhase, 'cooldown');
+  flushTimers();
+  assert.equal(liveAdapter.getState().livePhase, 'listening');
+  assert.equal(h.stt.startCount, startsBeforeAbort + 1);
+
+  // If aborted a second time in the same turn, gracefully transitions to 'paused' instead of looping
+  h.stt.emitError('aborted');
+  assert.equal(liveAdapter.getState().livePhase, 'paused');
+
+  // 4. Pause -> Resume -> End -> Start cycle stays completely healthy
+  assert.equal(liveAdapter.resumeLiveConversation().started, true);
+  assert.equal(liveAdapter.getState().livePhase, 'listening');
+  assert.equal(liveAdapter.stopLiveConversation({ announce: false }), true);
+  const third = await liveAdapter.startLiveConversation();
+  assert.equal(third.started, true);
+  assert.equal(liveAdapter.getState().livePhase, 'listening');
+});
+
+test('live voice holds back text in preparing until TTS onStart fires, and AEC barge-in tears down tracks before interrupting', async () => {
+  const stt = makeMockStt();
+  let pendingHandlers = null;
+  const deferredStartTts = {
+    available: async () => ({ ok: true, engine: 'kokoro-onnx' }),
+    speak(_text, handlers) {
+      pendingHandlers = handlers;
+      // Intentionally do NOT call onStart yet (simulating Kokoro WAV synthesis delay)
+    },
+    cancel() {
+      const h = pendingHandlers;
+      pendingHandlers = null;
+      h?.onError?.('interrupted');
+    },
+  };
+  const revealed = [];
+  let timers = [];
+  let nextId = 1;
+  const controller = new VoiceController({
+    ask: async () => ({ answer: 'Claim CL-26-0003158 is assessed.', value: 'assessed', sources: ['database: claims'], refused: false }),
+    stt,
+    tts: { id: 'noop', available: async () => ({ ok: false }), speak: () => {}, cancel: () => {} },
+    caller: { id: 'CU-12288', role: 'customer' },
+    conversationId: 'sync-reveal-1',
+    onEvent: () => {},
+  });
+  const adapter = createAriaVoiceAdapter({
+    controller,
+    stt,
+    tts: deferredStartTts,
+    speechDecision,
+    normalizeTranscript,
+    decideUtterance,
+    randomFn: () => 0.5,
+    setTimeoutFn: (fn) => { const id = nextId++; timers.push({ id, fn }); return id; },
+    clearTimeoutFn: (id) => { timers = timers.filter((t) => t.id !== id); },
+    onLiveSubmit: () => {},
+    onLiveReveal: (ev) => revealed.push(ev),
+  });
+  const flushTimers = () => {
+    const cur = [...timers];
+    timers = [];
+    for (const t of cur) t.fn();
+  };
+
+  await adapter.startLiveConversation();
+  stt.emitFinal('status of my claim', 0.95);
+  flushTimers();
+  assert.equal(adapter.getState().livePhase, 'thinking');
+
+  // Answer arrives -> TTS is synthesizing -> text MUST stay hidden (preparing phase, 0 reveals!)
+  const p = adapter.handleLiveAnswer('m-sync-1', {
+    answer: 'Claim CL-26-0003158 is assessed.',
+    value: 'assessed',
+    sources: ['database: claims'],
+    refused: false,
+  });
+  await flushMicrotasks();
+  assert.equal(adapter.getState().livePhase, 'preparing');
+  assert.equal(adapter.getState().liveCaption, '');
+  assert.equal(revealed.length, 0);
+
+  // The exact moment audio begins playing (onStart), text reveals in sync with voice!
+  pendingHandlers.onStart();
+  assert.equal(adapter.getState().livePhase, 'speaking');
+  assert.equal(adapter.getState().liveCaption, 'Claim CL-26-0003158 is assessed.');
+  assert.equal(revealed.length, 1);
+  assert.equal(revealed[0].spoken, true);
+
+  pendingHandlers.onEnd();
+  await p;
+  assert.equal(adapter.getState().livePhase, 'cooldown');
+
+  // Verify AEC hands-free barge-in monitor: ignores grace window, triggers on sustained speech,
+  // and stops MediaStreamTrack BEFORE firing onBargeIn()!
+  let trackStopped = false;
+  let bargedIn = false;
+  let trackStoppedBeforeBargeIn = false;
+  let now = 1000;
+  let sampleLevel = 0.09; // loud during grace window -> must be ignored!
+  let rafQueue = [];
+
+  const fakeEnv = {
+    navigator: {
+      mediaDevices: {
+        getUserMedia: async () => ({
+          getTracks: () => [{ stop: () => { trackStopped = true; } }],
+        }),
+      },
+    },
+    AudioContext: class {
+      constructor() { this.state = 'running'; }
+      createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+      createAnalyser() {
+        return {
+          fftSize: 16,
+          getFloatTimeDomainData(arr) { arr.fill(sampleLevel); },
+        };
+      }
+      close() { this.state = 'closed'; }
+    },
+    requestAnimationFrame: (fn) => { rafQueue.push(fn); return rafQueue.length; },
+    cancelAnimationFrame: () => { rafQueue = []; },
+  };
+  const stepRaf = () => {
+    const q = [...rafQueue];
+    rafQueue = [];
+    for (const fn of q) fn();
+  };
+
+  const monitor = createBargeInMonitor({
+    env: fakeEnv,
+    nowFn: () => now,
+    graceMs: 480,
+    sustainFrames: 3,
+    onBargeIn: () => {
+      bargedIn = true;
+      trackStoppedBeforeBargeIn = trackStopped;
+    },
+  });
+
+  const ok = await monitor.start();
+  assert.equal(ok, true);
+  // Grace window (elapsed < 480ms): loud residual echo must NOT trigger barge-in
+  for (let i = 0; i < 4; i += 1) { now += 50; stepRaf(); }
+  assert.equal(bargedIn, false);
+
+  // Past grace window: quiet background does not trigger
+  now += 500;
+  sampleLevel = 0.008;
+  for (let i = 0; i < 4; i += 1) stepRaf();
+  assert.equal(bargedIn, false);
+
+  // Past grace window: sustained human speech triggers barge-in AND stops track first
+  sampleLevel = 0.14;
+  for (let i = 0; i < 3; i += 1) stepRaf();
+  assert.equal(bargedIn, true);
+  assert.equal(trackStopped, true);
+  assert.equal(trackStoppedBeforeBargeIn, true);
+});
+
+test('live voice holds incomplete trailing fragments in confirm and ignores pure hesitation fillers', async () => {
+  const h = makeHarness();
+  const submitted = [];
+  let timers = [];
+  let nextId = 1;
+  const adapter = createAriaVoiceAdapter({
+    controller: h.controller,
+    stt: h.stt,
+    tts: h.tts,
+    speechDecision,
+    normalizeTranscript,
+    decideUtterance,
+    randomFn: () => 0.5,
+    setTimeoutFn: (fn) => { const id = nextId++; timers.push({ id, fn }); return id; },
+    clearTimeoutFn: (id) => { timers = timers.filter((t) => t.id !== id); },
+    onLiveSubmit: (q) => submitted.push(q),
+  });
+  const flushTimers = () => {
+    const cur = [...timers];
+    timers = [];
+    for (const t of cur) t.fn();
+  };
+
+  await adapter.startLiveConversation();
+
+  // Pure filler ("Uh") is treated as silence, not sent
+  h.stt.emitFinal('Uh', 0.9);
+  assert.equal(adapter.getState().livePhase, 'cooldown');
+  assert.equal(submitted.length, 0);
+  flushTimers();
+  assert.equal(adapter.getState().livePhase, 'listening');
+
+  // Dangling half-sentence ("Uh, can you tell me the list of") pauses in confirming instead of firing
+  h.stt.emitFinal('Uh, can you tell me the list of', 0.92);
+  assert.equal(adapter.getState().livePhase, 'confirming');
+  assert.equal(adapter.getState().livePendingConfirm, 'Uh, can you tell me the list of');
+  assert.equal(submitted.length, 0);
 });

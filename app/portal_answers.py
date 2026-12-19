@@ -19,11 +19,14 @@ passes portal-private identifiers to any remote model.
 from __future__ import annotations
 
 import difflib
+import logging
 import re
 import time
 import uuid
 from datetime import date
 from typing import Any
+
+log = logging.getLogger("claimsdesk")
 
 from contract import AskRequest, AskResponse, User, validate_response
 from evidence import EvidenceUnavailable, select_clause
@@ -59,40 +62,81 @@ _POLICY_ATTR = re.compile(
     re.I,
 )
 _LIST_VEHICLES = re.compile(
-    r"\b(?:what|which|list|show|see|all|tell me(?: about)?|how many)\b.{0,32}\b(?:vehicles?|cars?|polic(?:y|ies))\b"
-    r"|\bmy (?:insured )?(?:vehicles?|cars?|polic(?:y|ies))\b"
-    r"|\bdo i (?:have|own) (?:any )?(?:vehicles?|cars?|polic(?:y|ies))\b",
+    r"\b(?:what(?:ever)?|which|list|show|see|all|tell me(?: about)?|how many)\b.{0,36}\b(?:vehicles?|cars?|polic(?:y|ies))\b"
+    r"|\bmy (?:insured |active |motor |auto |car |vehicle |existing |current )*(?:vehicles?|cars?|polic(?:y|ies))\b"
+    r"|\b(?:active|insured|registered|current|motor|existing)\s+(?:vehicles?|cars?|polic(?:y|ies))\b"
+    r"|\b(?:vehicles?|cars?|polic(?:y|ies))\s+(?:that\s+)?(?:do\s+)?i\s+(?:have|own|hold)\b"
+    r"|\bdo i (?:have|own) (?:any )?(?:active |insured |motor )*(?:vehicles?|cars?|polic(?:y|ies))\b",
     re.I,
 )
 _LIST_CLAIMS = re.compile(
-    r"\b(?:what|which|list|show|see|all|tell me(?: about)?|how many)\b.{0,28}\bclaims?\b|\bmy claims\b"
-    r"|\bdo i have (?:any )?(?:open |active )?claims?\b",
+    r"\b(?:what(?:ever)?|which|list|show|see|all|tell me(?: about)?|how many)\b.{0,32}\bclaims?\b|\bmy (?:open |active |recent |motor )?claims?\b"
+    r"|\b(?:open|active|recent|all|settled|pending)\s+claims?\b"
+    r"|\bclaims?\s+(?:that\s+)?(?:do\s+)?i\s+(?:have|filed|raised)\b"
+    r"|\bdo i have (?:any )?(?:open |active |recent )?claims?\b",
+    re.I,
+)
+_LIST_PAYMENTS = re.compile(
+    r"\b(?:recent|my|all|list|show|see|what(?:ever)?|which|check)\b.{0,26}\b(?:settlement\s+)?(?:payouts?|payments?|settlements?)\b"
+    r"|\b(?:settlement\s+payouts?|payout\s+history|payment\s+history|settled\s+payouts?)\b",
+    re.I,
+)
+_LIST_GRIEVANCES = re.compile(
+    r"\b(?:my|recent|open|active|all|what(?:ever)?|which|list|show|see|do i have(?: any)?)\b.{0,22}\b(?:grievances?|complaints?)\b",
     re.I,
 )
 # A portfolio listing asks about the caller's own records ("what vehicles do I have", "show my
 # policies"), so after removing the listing words nothing else may be left. Any remaining content word
 # ("the claim policy on tyres", "if my car is stolen", "does my NCB transfer") makes it a rule question.
 _LISTING_FILLER = frozenset("""
-what which list show see view display all tell me about how many do does did i have has own owned hold
-held got my mine the a an of are is were was there that currently now active registered insured on file
-with you lanesure please pls kindly can could would will give me any number count total in under right
-vehicles vehicle cars car policies policy claims claim details summary its their ones one account
-open
+what whatever which list listed listing show see view display check get find all tell me about how many
+do does did i have has own owned hold held got filed raised received my mine the a an of are is were was
+there that currently current existing now active valid registered insured linked attached on file with
+you lanesure aria please pls kindly can could would will give any number numbers count total in under
+right vehicles vehicle cars car motor auto insurance private package comprehensive policies policy
+claims claim details summary its their ones one account open recent settled pending history status
+payouts payout payments payment settlements settlement grievances grievance complaints complaint
+uh um umm uhh er erm ah ahh hmm hey hi hello ok okay alright well so just also and or no nope wait
+actually sorry name names
 """.split())
+_SPOKEN_FILLER_RE = re.compile(r"\b(?:uh+|um+|uhh+|er+|erm+|ah+|hmm+)\b[,.\s]*", re.I)
+_LEADING_SPOKEN_NOISE_RE = re.compile(
+    r"^\s*(?:(?:hey|hi|hello|ok|okay|alright|well|so|oh|no|nope|wait|actually|sorry)\b[,:\s]*|(?:hey\s+)?aria\b[,:\s]*)+",
+    re.I,
+)
+_SPOKEN_CORRECTION_RE = re.compile(
+    r"(?:[?!.,]\s*|\s+)(?:no|nope|wait|actually|sorry|i mean|meant)\b[,:\s]+(.+)$",
+    re.I,
+)
 _RULE_QUESTION = re.compile(
     r"\b(?:rules?|polic(?:y|ies)\s+(?:on|for|about|regarding|towards?|around)|claim polic(?:y|ies)"
-    r"|if|whether|what happens|how (?:does|do|is|are|will)|in case|transfer\w*|sell|sold|sale|stolen|theft"
+    r"|if|whether|what happens|how (?:does|do|is|are|will)|how long|sla|timeline|time|days|hours"
+    r"|in case|transfer\w*|sell|sold|sale|stolen|theft|resolve|escalat\w*|ombudsman"
     r"|documents?|papers?|need(?:ed)?|required?|allowed|apply|applies|eligib\w*|work|works)\b",
     re.I,
 )
 
 
+def _strip_spoken_noise(question: str) -> str:
+    """Remove spoken hesitation fillers ('uh', 'um'), leading self-corrections ('no ...'), and mid-utterance pivots."""
+    cleaned = _SPOKEN_FILLER_RE.sub(" ", question or "")
+    cleaned = _LEADING_SPOKEN_NOISE_RE.sub("", cleaned)
+    cleaned = " ".join(cleaned.split()).strip()
+    m = _SPOKEN_CORRECTION_RE.search(cleaned)
+    if m and not _RULE_QUESTION.search(cleaned):
+        tail = m.group(1).strip()
+        if re.search(r"\b(?:vehicles?|cars?|polic(?:y|ies)|claims?|payouts?|payments?|settlements?|grievances?|complaints?)\b", tail, re.I):
+            return tail
+    return cleaned
+
+
 def _is_portfolio_listing(question: str, pattern: re.Pattern[str]) -> bool:
     """True only when the question is purely a request to list the caller's own records."""
-    if not pattern.search(question) or _RULE_QUESTION.search(question):
+    normalized = _strip_spoken_noise(question)
+    if not pattern.search(normalized) or _RULE_QUESTION.search(normalized):
         return False
-    words = re.findall(r"[a-z]+", question.lower())
-    return all(w in _LISTING_FILLER for w in words)
+    words = re.findall(r"[a-z]+", normalized.lower())
+    return bool(words) and all(w in _LISTING_FILLER for w in words)
 
 
 _SELF_POSSESSIVE = re.compile(
@@ -307,6 +351,32 @@ def _customer_claims(svc, store, profile: dict[str, Any]) -> list[dict[str, Any]
             item["_source"] = "PortalStore: portal_claims"
             out.append(item)
     return out
+
+
+def _customer_payments(svc, profile: dict[str, Any], limit: int = 8) -> list[dict[str, Any]]:
+    """Return recorded settlement payouts for this signed-in customer as of svc.as_of."""
+    if profile.get("role") != "customer":
+        return []
+    linked_cid = _linked_customer_id(profile)
+    if not linked_cid:
+        return []
+    return [
+        dict(row)
+        for row in svc.db.fetch("portal_customer_payments", customer_id=linked_cid, as_of=svc.as_of.isoformat(), limit=limit)
+    ]
+
+
+def _customer_grievances(svc, profile: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return recorded grievances for this signed-in customer as of svc.as_of."""
+    if profile.get("role") != "customer":
+        return []
+    linked_cid = _linked_customer_id(profile)
+    if not linked_cid:
+        return []
+    return [
+        dict(row)
+        for row in svc.db.fetch("portal_customer_grievances", customer_id=linked_cid, as_of=svc.as_of.isoformat())
+    ]
 
 
 def _vehicle_label(row: dict[str, Any], ref: str = "") -> str:
@@ -752,6 +822,14 @@ def portal_lookup(svc, store, profile, req):
 
         def finish(outcome, answer, value=None, sources=None):
             trace.outcome = outcome
+            trace.citations = list(sources or [])
+            trace.add_span(
+                "portal_lookup",
+                started,
+                started,
+                status="refused" if outcome == "refused" else "ok",
+                detail=f"{handbook}->{outcome}",
+            )
             trace.total_ms = round((time.monotonic() - started) * 1000, 2)
             response = AskResponse(
                 answer=answer,
@@ -759,7 +837,9 @@ def portal_lookup(svc, store, profile, req):
                 sources=sources or [],
                 refused=outcome == "refused",
             )
-            return validate_response(response), trace
+            validated = validate_response(response)
+            log.info(trace.log_line())
+            return validated, trace
 
         return trace, finish
 
@@ -865,16 +945,108 @@ def portal_lookup(svc, store, profile, req):
             svc.memory.remember(req.conversation_id, memory_id, {"portal": (pol_ref,)})
             return finish(*_policy_answer(svc, profile, row_dict, pol_ref, question, plan.topic, "database: policies"))
 
+    # --- Path 3.5: Portfolio settlement payout & grievance listings (checked before _HANDBOOK_RULES blocks 'payout'/'grievance') ---
+    spoken_q = _strip_spoken_noise(question)
+    if (
+        not _SEEDED.search(question)
+        and not _RULE_QUESTION.search(spoken_q)
+        and not re.search(r"\bwording\s+v[345]\b", question)
+        and plan.scope.document is None
+    ):
+        if _is_portfolio_listing(question, _LIST_PAYMENTS):
+            trace, finish = make_finish("claim_status", "customer_payments", handbook="portal_portfolio")
+            if profile.get("role") == "customer":
+                payments = _customer_payments(svc, profile)
+                if not payments:
+                    return finish(
+                        "answered",
+                        f"You have no recorded settlement payouts on file as of {svc.as_of.isoformat()}.",
+                        0,
+                        ["database: payments"],
+                    )
+                lines = []
+                total_paid = 0
+                for idx, p in enumerate(payments, 1):
+                    amt = int(p.get("amount") or 0)
+                    total_paid += amt
+                    veh = " ".join(x for x in (str(p.get("make") or ""), str(p.get("model") or "")) if x).strip()
+                    veh_part = f" ({veh})" if veh else ""
+                    lines.append(
+                        f"{idx}. Claim {p['claim_no']}{veh_part} — {format_inr(amt)} paid on {p['paid_on']} "
+                        f"to {p['paid_to']} ({p['payment_id']})"
+                    )
+                noun = "settlement payout" if len(payments) == 1 else "settlement payouts"
+                answer = (
+                    f"You have {len(payments)} recent {noun} totaling {format_inr(total_paid)}:\n"
+                    + "\n".join(lines)
+                )
+                return finish("answered", answer, total_paid, ["database: payments"])
+            # Staff / Manager aggregate settled payout summary
+            row = svc.db.fetch_one("portal_settled_payout_sum", as_of=svc.as_of.isoformat()) or {}
+            total_paid = int(row.get("total_paid") or 0)
+            count = int(row.get("payment_count") or 0)
+            return finish(
+                "answered",
+                f"As of {svc.as_of.isoformat()}, LaneSure has recorded {count} settlement payments totaling {format_inr(total_paid)}. "
+                "Include a specific claim number (CL-…) to inspect an individual claim's payout.",
+                total_paid,
+                ["database: payments"],
+            )
+
+        if profile.get("role") == "customer" and _is_portfolio_listing(question, _LIST_GRIEVANCES):
+            trace, finish = make_finish("grievance", "customer_grievances", handbook="portal_portfolio")
+            grievances = _customer_grievances(svc, profile)
+            if not grievances:
+                return finish(
+                    "answered",
+                    "You have no grievances or complaints recorded on file.",
+                    0,
+                    ["database: grievances"],
+                )
+            lines = [
+                f"{idx}. {g['grievance_id']} on claim {g['claim_no']} — {g['status']} (raised {g['raised_on']} via {g['channel']})"
+                for idx, g in enumerate(grievances, 1)
+            ]
+            noun = "grievance" if len(grievances) == 1 else "grievances"
+            return finish(
+                "answered",
+                f"You have {len(grievances)} {noun} on file:\n" + "\n".join(lines),
+                len(grievances),
+                ["database: grievances"],
+            )
+
     # --- Path 4 (Customer): Portfolio listings, vehicle/attribute lookups & contextual follow-ups ---
     if (
         profile.get("role") == "customer"
         and not _SEEDED.search(question)
-        and not _HANDBOOK_RULES.search(question)
-        and not _RULE_QUESTION.search(question)
+        and not _HANDBOOK_RULES.search(spoken_q)
+        and not _RULE_QUESTION.search(spoken_q)
         and not re.search(r"\bwording\s+v[345]\b", question)
         and plan.scope.document is None
     ):
-        if _is_portfolio_listing(question, _LIST_VEHICLES) and not _POLICY_ATTR.search(question):
+        if _is_portfolio_listing(question, _LIST_CLAIMS) and not _POLICY_ATTR.search(spoken_q):
+            trace, finish = make_finish("claim_status", "customer_claims", handbook="portal_portfolio")
+            claims = _customer_claims(svc, store, profile)
+            if not claims:
+                return finish(
+                    "answered",
+                    "You do not have any claims on file yet. Click + Raise a Claim on your dashboard if you need to intimate one.",
+                    0,
+                    ["PortalStore: portal_claims"],
+                )
+            sources = sorted({c["_source"] for c in claims})
+            lines = []
+            for idx, c in enumerate(claims, 1):
+                veh = " ".join(p for p in (str(c.get("make") or ""), str(c.get("model") or "")) if p).strip() or str(c.get("vehicle") or "")
+                veh_part = f" ({veh})" if veh else ""
+                lines.append(
+                    f"{idx}. {c['claim_no']}{veh_part} — {c['status']} (policy {c['policy_no']}, loss date {c['loss_date']})"
+                )
+            noun = "claim" if len(claims) == 1 else "claims"
+            answer = f"You have {len(claims)} {noun} on file:\n" + "\n".join(lines)
+            return finish("answered", answer, len(claims), sources)
+
+        if _is_portfolio_listing(question, _LIST_VEHICLES) and not _POLICY_ATTR.search(spoken_q):
             trace, finish = make_finish("policy_coverage", "customer_vehicles", handbook="portal_portfolio")
             vehicles = _customer_vehicles(svc, store, profile)
             if not vehicles:
@@ -898,28 +1070,6 @@ def portal_lookup(svc, store, profile, req):
             noun = "vehicle" if len(vehicles) == 1 else "vehicles"
             answer = f"You have {len(vehicles)} insured {noun} on file:\n" + "\n".join(lines)
             return finish("answered", answer, len(vehicles), sources)
-
-        if _is_portfolio_listing(question, _LIST_CLAIMS) and not _POLICY_ATTR.search(question):
-            trace, finish = make_finish("claim_status", "customer_claims", handbook="portal_portfolio")
-            claims = _customer_claims(svc, store, profile)
-            if not claims:
-                return finish(
-                    "answered",
-                    "You do not have any claims on file yet. Click + Raise a Claim on your dashboard if you need to intimate one.",
-                    0,
-                    ["PortalStore: portal_claims"],
-                )
-            sources = sorted({c["_source"] for c in claims})
-            lines = []
-            for idx, c in enumerate(claims, 1):
-                veh = " ".join(p for p in (str(c.get("make") or ""), str(c.get("model") or "")) if p).strip() or str(c.get("vehicle") or "")
-                veh_part = f" ({veh})" if veh else ""
-                lines.append(
-                    f"{idx}. {c['claim_no']}{veh_part} — {c['status']} (policy {c['policy_no']}, loss date {c['loss_date']})"
-                )
-            noun = "claim" if len(claims) == 1 else "claims"
-            answer = f"You have {len(claims)} {noun} on file:\n" + "\n".join(lines)
-            return finish("answered", answer, len(claims), sources)
 
         vehicles = _customer_vehicles(svc, store, profile)
         if vehicles:

@@ -9,8 +9,8 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/portal/static/assets/lanesure-shield-32.png">
   <link rel="icon" type="image/png" sizes="256x256" href="/portal/static/assets/lanesure-shield.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/portal/static/assets/lanesure-shield-180.png">
-  <link rel="stylesheet" href="/portal/static/portal.css?v=20261219b">
-  <script type="module" src="/portal/static/portal.mjs?v=20261219b"></script>
+  <link rel="stylesheet" href="/portal/static/portal.css?v=20261219g">
+  <script type="module" src="/portal/static/portal.mjs?v=20261219g"></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -887,7 +887,7 @@
               <div class="voice-pref-row">
                 <div class="voice-pref-copy">
                   <strong>Read answers aloud automatically</strong>
-                  <span>Uses your device's local voice for eligible answers.</span>
+                  <span id="chat-voice-engine-label">Uses natural local voice for eligible answers.</span>
                 </div>
                 <button
                   type="button"
@@ -901,10 +901,18 @@
                 </button>
               </div>
 
+              <div id="chat-voice-row" class="voice-pref-row voice-pref-select" hidden>
+                <div class="voice-pref-copy">
+                  <label for="chat-voice-select" class="voice-pref-label">ARIA voice</label>
+                  <span>Local Kokoro neural speech (no cloud audio).</span>
+                </div>
+                <select id="chat-voice-select" class="voice-select" aria-label="Select ARIA neural voice"></select>
+              </div>
+
               <div class="voice-pref-row voice-pref-htt">
                 <div class="voice-pref-copy">
                   <strong>Hold to talk</strong>
-                  <span>Sends automatically when confident. Tap the mic below to review first.</span>
+                  <span>Sends automatically when confident. Use Live Voice for hands-free flow.</span>
                 </div>
                 <button type="button" id="chat-htt-btn" class="btn btn-outline btn-xs htt-btn" aria-label="Hold to talk, sends automatically when confident">
                   Hold to talk
@@ -985,9 +993,19 @@
                     id="chat-mic-btn"
                     class="btn-mic-circle"
                     aria-label="Speak to ARIA"
-                    title="Speak to ARIA (on-device)"
+                    title="Dictate and review before sending"
                   >
                     <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v5"/></svg>
+                  </button>
+                  <button
+                    type="button"
+                    id="chat-live-voice-btn"
+                    class="btn-live-voice"
+                    aria-label="Start live voice conversation with ARIA"
+                    title="Live conversational voice flow (hands-free)"
+                  >
+                    <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="10" x2="4" y2="14"/><line x1="8" y1="6" x2="8" y2="18"/><line x1="12" y1="3" x2="12" y2="21"/><line x1="16" y1="7" x2="16" y2="17"/><line x1="20" y1="10" x2="20" y2="14"/></svg>
+                    <span class="live-btn-label">Live</span>
                   </button>
                   <button type="submit" id="chat-send-btn" class="btn-send-circle" aria-label="Send message" title="Send message" disabled>
                     <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
@@ -996,11 +1014,14 @@
               </div>
             </div>
 
-            <!-- Active Voice Recording Composer State -->
+            <!-- Active Voice Recording Composer State (Dictate & Review) -->
             <div id="chat-recording-view" class="composer-recording" hidden>
               <div class="rec-top-row">
                 <span class="rec-dot" aria-hidden="true"></span>
                 <p id="chat-rec-label" class="rec-label">ARIA is listening…</p>
+                <button type="button" id="chat-rec-live-btn" class="chat-ctx-btn rec-live-switch" title="Switch to hands-free live voice conversation">
+                  Live flow
+                </button>
               </div>
               <div class="rec-controls-row">
                 <button type="button" id="chat-rec-cancel" class="rec-action-btn rec-cancel" aria-label="Cancel voice input" title="Cancel recording">
@@ -1017,6 +1038,77 @@
             </div>
           </div>
         </form>
+
+        <!-- Full-Panel Live Conversational Voice Screen (covers chat so text only appears when ARIA starts speaking) -->
+        <div id="chat-live-view" class="chat-live-overlay" hidden data-phase="off" role="region" aria-label="Live voice conversation with ARIA">
+          <div class="live-overlay-head">
+            <div class="live-head-left">
+              <span class="live-status-dot" aria-hidden="true"></span>
+              <span id="chat-live-badge" class="live-badge">Live Voice</span>
+              <span id="chat-live-engine-pill" class="live-engine-pill">On-device</span>
+            </div>
+            <div class="live-head-actions">
+              <button type="button" id="chat-live-bargein-toggle" class="live-mini-btn is-bargein-on" aria-pressed="true" title="Toggle hands-free voice interruption while ARIA speaks">
+                Auto-interrupt
+              </button>
+              <button type="button" id="chat-live-pause-btn" class="live-mini-btn" aria-label="Pause live voice">
+                Pause
+              </button>
+              <button type="button" id="chat-live-end-btn" class="live-mini-btn is-end" aria-label="End live voice conversation and return to chat">
+                End
+              </button>
+            </div>
+          </div>
+
+          <div class="live-overlay-center">
+            <button
+              type="button"
+              id="chat-live-orb"
+              class="live-orb live-orb--hero"
+              aria-label="Interrupt or speak to ARIA"
+              title="Speak anytime, press Space, or tap to interrupt"
+            >
+              <span class="live-orb-ring live-orb-ring--outer" aria-hidden="true"></span>
+              <span class="live-orb-ring live-orb-ring--inner" aria-hidden="true"></span>
+              <picture class="aria-picture live-orb-pic">
+                <source srcset="/portal/static/assets/aria-icon-256.webp" type="image/webp">
+                <img class="aria-icon" src="/portal/static/assets/aria-icon.png" alt="" width="52" height="52" decoding="async">
+              </picture>
+            </button>
+
+            <div id="chat-live-bars" class="live-bars live-bars--hero" aria-hidden="true">
+              <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+            </div>
+
+            <div class="live-overlay-copy">
+              <p id="chat-live-subtext" class="live-subtext">Speak naturally — ARIA replies automatically</p>
+              <p id="chat-live-caption" class="live-caption live-caption--hero">ARIA is listening…</p>
+              <div id="chat-live-sources" class="live-sources" hidden aria-label="Verified sources"></div>
+            </div>
+
+            <!-- Low-confidence safety confirmation inside live flow -->
+            <div id="chat-live-confirm-row" class="live-confirm-row" hidden>
+              <label for="chat-live-confirm-input" class="visually-hidden">Confirm or edit spoken transcript</label>
+              <input id="chat-live-confirm-input" class="live-confirm-input" type="text" maxlength="2000" autocomplete="off">
+              <div class="live-confirm-btns">
+                <button type="button" id="chat-live-confirm-send" class="chat-ctx-btn is-accent">Send</button>
+                <button type="button" id="chat-live-confirm-retry" class="chat-ctx-btn subtle">Re-speak</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="live-overlay-foot">
+            <p id="chat-live-bargein-hint" class="live-bargein-hint">Speak anytime or press Space to interrupt</p>
+            <div class="live-foot-row">
+              <button type="button" id="chat-live-primary-btn" class="live-primary-btn">
+                Send now
+              </button>
+              <button type="button" id="chat-live-text-btn" class="live-mini-btn">
+                View chat
+              </button>
+            </div>
+          </div>
+        </div>
       </aside>
     </div>
 
@@ -1209,6 +1301,26 @@
         <button type="submit" id="raise-claim-submit" class="btn btn-cta">Submit Claim Intake</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- Native Trace Waterfall Inspector <dialog> -->
+  <dialog id="trace-dialog" class="claim-dialog" closedby="any" aria-labelledby="trace-dialog-title">
+    <div class="dialog-head">
+      <div>
+        <span class="eyebrow-brand" style="margin-bottom: 2px;">Request Trace Waterfall · PII-Free</span>
+        <h1 id="trace-dialog-title" class="dialog-title">Request Trace</h1>
+      </div>
+      <form method="dialog">
+        <button type="submit" value="close" class="btn btn-ghost btn-icon-only" aria-label="Close trace inspector">✕</button>
+      </form>
+    </div>
+    <div id="trace-dialog-body" class="dialog-body"></div>
+    <div class="dialog-foot">
+      <button type="button" id="trace-copy-btn" class="btn btn-outline">Copy Request ID</button>
+      <form method="dialog">
+        <button type="submit" value="close" class="btn btn-brand">Close</button>
+      </form>
+    </div>
   </dialog>
 
   <div id="a11y-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>

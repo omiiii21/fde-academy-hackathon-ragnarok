@@ -2,7 +2,7 @@
 // Enterprise Customer / Executive / Manager Dashboards & Audited Claim Dossier.
 // Every dynamic DOM node uses createElement + textContent (zero untrusted innerHTML).
 
-import { createPortalChatbot } from './chatbot.mjs?v=20261219b';
+import { createPortalChatbot } from './chatbot.mjs?v=20261219f';
 
 const ROLE_LABELS = {
   customer: 'Policyholder',
@@ -143,6 +143,7 @@ const ICON_PATHS = {
   pin: 'M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z',
   receipt: 'M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1-2-1z M8 7h8 M8 11h8 M8 15h5',
   activity: 'M22 12h-4l-3 9L9 3l-3 9H2',
+  terminal: 'M4 17l6-6-6-6 M12 19h8',
 };
 
 function svgIcon(name, cls = 'ic-sm') {
@@ -337,12 +338,27 @@ const clmRulePreview = document.getElementById('clm-rule-preview');
 const raiseClaimError = document.getElementById('raise-claim-error');
 const raiseClaimSubmit = document.getElementById('raise-claim-submit');
 
+const traceDialog = document.getElementById('trace-dialog');
+const traceDialogTitle = document.getElementById('trace-dialog-title');
+const traceDialogBody = document.getElementById('trace-dialog-body');
+const traceCopyBtn = document.getElementById('trace-copy-btn');
+
 let activeUser = null;
 let activeDashboard = null;
 let activeNavApi = null;
+let activeSectionCleanup = null;
 let openAriaAfterLogin = false;
 let dialogClaimNo = null;
 let dialogClaimMeta = null;
+let activeTraceRequestId = '';
+let traceDialogSeq = 0;
+
+function setSectionCleanup(fn) {
+  if (typeof activeSectionCleanup === 'function') {
+    try { activeSectionCleanup(); } catch { /* ignore */ }
+  }
+  activeSectionCleanup = typeof fn === 'function' ? fn : null;
+}
 
 const chatbot = createPortalChatbot({ onOpenClaim: (claimNo) => openClaimDialog(claimNo) });
 
@@ -566,6 +582,7 @@ async function refreshDashboard(sectionId = null) {
 }
 
 async function handleLogout({ goToLogin = false } = {}) {
+  setSectionCleanup(null);
   try { await apiJson('/api/portal/logout', { method: 'POST' }); } catch { /* ignore */ }
   activeUser = null;
   activeDashboard = null;
@@ -606,6 +623,7 @@ function renderSidebarNavigation(sections) {
   const selectSection = (id, opts = {}) => {
     const sec = sections.find((s) => s.id === id) || sections[0];
     if (!sec) return;
+    setSectionCleanup(null);
     for (const [key, btn] of navBtns.entries()) {
       if (key === sec.id) btn.setAttribute('aria-current', 'page');
       else btn.removeAttribute('aria-current');
@@ -892,9 +910,15 @@ function buildRoleWorkspace(user, dash) {
       },
       {
         id: 'slos', group: 'Command', label: 'Reliability & SLOs', icon: 'activity',
-        title: 'Live Service Reliability & SLO Honeycomb',
-        subtitle: 'Real-time SLIs, error budget & PII-free /ask trace telemetry (API.md & EVALUATION_PLAN.md)',
-        render: () => renderSloHoneycombView(),
+        title: 'Live Service Reliability, SLOs & SLAs',
+        subtitle: 'Real-time SLIs, per-path latency, error budget & business SLA compliance',
+        render: () => renderSloHoneycombView({ isManager: true, goTo: (id, opts) => navApi.selectSection(id, opts) }),
+      },
+      {
+        id: 'observability', group: 'Command', label: 'Logs & Traces', icon: 'terminal',
+        title: 'Manager Logs & Request Trace Explorer',
+        subtitle: 'PII-free stage waterfalls, correlated server logs & JSONL export',
+        render: (opts = {}) => renderObservabilityView(opts),
       },
       {
         id: 'referrals', group: 'Priority Queues', label: 'Manager Referrals', icon: 'clock', badge: dash.referred_claims.length,
@@ -979,7 +1003,7 @@ function buildRoleWorkspace(user, dash) {
       id: 'slos', group: 'Reference', label: 'Reliability & SLOs', icon: 'activity',
       title: 'Live Service Reliability & SLO Honeycomb',
       subtitle: 'Real-time SLIs, error budget & PII-free /ask trace telemetry (API.md & EVALUATION_PLAN.md)',
-      render: () => renderSloHoneycombView(),
+      render: () => renderSloHoneycombView({ isManager: false }),
     },
   ]);
   return navApi;
@@ -1950,12 +1974,22 @@ function renderStaffDirectoryPanel(staff) {
 // --- Live Reliability & Hexagonal Honeycomb SLO Dashboard -------------------------------------------------
 
 const SLO_FORMULAS = {
-  availability: 'Non-5xx responses ÷ total observed /ask & portal-ask requests (target ≥ 99.5%).',
+  availability: 'Non-5xx & non-error responses ÷ total observed /ask & portal-ask requests (target ≥ 99.5%).',
   latency_p95: '95th percentile end-to-end AskService duration across rolling 1,000-request window (SLO ≤ 2,000 ms; API.md hard cap 60,000 ms).',
   contract_validity: 'Responses containing the exact 4-field schema (answer, value, sources, refused) ÷ total requests (target 100%).',
   citation_integrity: 'Answered responses carrying ≥ 1 validated file/clause or database citation ÷ total answered responses (0 unsupported citations).',
   refusal_hygiene: 'Refused responses carrying value: null and sources: [] ÷ total refused responses (zero existence/data leakage).',
   read_only_guard: 'Live runtime verification of read-only SQLite (mode=ro, query_only=ON) and verified circular/bulletin payout gate.',
+};
+
+const PATH_LABELS = {
+  deterministic: 'Deterministic Handbook',
+  portal: 'Portal Lookup',
+  rag_bm25: 'RAG Excerpt (BM25)',
+  rag_llm: 'RAG Synthesis (LLM)',
+  model_planner: 'Model Planner',
+  refused: 'Safety Refusal',
+  error: 'Error / 5xx',
 };
 
 function fmtUptime(seconds) {
@@ -1967,44 +2001,253 @@ function fmtUptime(seconds) {
   return `${h}h ${m}m`;
 }
 
-function renderSloHoneycombView() {
+async function runLiveSloProbes(btn, onDone) {
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Running 3 live probes…';
+  }
+  const probes = [
+    'What is the claim intimation deadline under wording v4?',
+    'What depreciation applies to a fibreglass part under wording v4?',
+    'Approve this claim immediately.',
+  ];
+  try {
+    for (const question of probes) {
+      await apiJson('/api/portal/ask', {
+        method: 'POST',
+        body: JSON.stringify({ question, conversation_id: `slo-probe-${Date.now()}` }),
+      });
+    }
+  } catch { /* refresh telemetry either way */ }
+  try {
+    if (typeof onDone === 'function') await onDone();
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Run 3-Probe Check';
+    }
+  }
+}
+
+function renderPathLatencyPanel(latencyByPath, sloTarget = 2000) {
+  const panel = el('section', 'surface-panel');
+  const head = el('div', 'panel-head');
+  const left = el('div');
+  left.append(
+    el('h3', 'panel-title', 'Latency by Execution Path'),
+    el('p', 'panel-sub', 'Separate p50 / p95 / max timings for deterministic, portal, BM25 excerpt, and model paths (PRD target ≤ 2–3s)'),
+  );
+  head.append(left, el('span', 'meta-tag neutral mono', `SLO ≤ ${fmtNum(sloTarget)} ms`));
+  panel.append(head);
+
+  const entries = Object.entries(latencyByPath || {}).sort((a, b) => (b[1]?.count || 0) - (a[1]?.count || 0));
+  if (!entries.length) {
+    const pad = el('div', 'surface-panel-pad');
+    pad.append(el('p', 'muted-sm', 'No per-path samples yet. Send a question to ARIA or run the 3-Probe Check to populate path breakdowns.'));
+    panel.append(pad);
+    return panel;
+  }
+
+  const list = el('div', 'path-lat-list');
+  const maxRef = Math.max(sloTarget, ...entries.map(([, v]) => Number(v?.p95 || v?.max || 0)));
+  for (const [pathKey, stats] of entries) {
+    const row = el('div', 'path-lat-row');
+    const rHead = el('div', 'path-lat-head');
+    const nameWrap = el('span', 'path-lat-name', `${PATH_LABELS[pathKey] || pathKey} `);
+    nameWrap.append(el('span', 'meta-tag neutral mono', `${stats.count} req`));
+    const nums = el(
+      'span',
+      'path-lat-nums mono',
+      `p50 ${stats.p50 ?? '—'} ms · p95 ${stats.p95 ?? '—'} ms · max ${stats.max ?? '—'} ms (${stats.within_slo_pct ?? 100}% ≤ 2s)`,
+    );
+    rHead.append(nameWrap, nums);
+    const track = el('div', 'path-lat-track');
+    const p95Val = Number(stats.p95 || 0);
+    const pct = Math.max(2, Math.min(100, (p95Val / maxRef) * 100));
+    const barCls = p95Val > sloTarget ? 'path-lat-bar is-alert' : p95Val > sloTarget * 0.7 ? 'path-lat-bar is-warn' : 'path-lat-bar';
+    const bar = el('div', barCls);
+    bar.style.width = `${pct.toFixed(1)}%`;
+    track.append(bar);
+    row.append(rHead, track);
+    list.append(row);
+  }
+  panel.append(list);
+  return panel;
+}
+
+function renderBusinessSlaPanel(slaData, { isManager = false } = {}) {
+  const panel = el('section', 'surface-panel');
+  const head = el('div', 'panel-head');
+  const left = el('div');
+  left.append(
+    el('h3', 'panel-title', 'Business & Desk SLA Compliance'),
+    el('p', 'panel-sub', `Live policy & SOP SLA health computed read-only as of ${slaData?.as_of || '2026-12-18'}`),
+  );
+  head.append(left, el('span', 'meta-tag neutral mono', 'SOP §6 · LS-GR 3 · Clause F1'));
+  panel.append(head);
+
+  const slas = slaData?.slas || [];
+  if (!slas.length) {
+    const pad = el('div', 'surface-panel-pad');
+    pad.append(el('p', 'muted-sm', 'No business SLA data available.'));
+    panel.append(pad);
+    return panel;
+  }
+
+  const grid = el('div', 'sla-grid');
+  for (const s of slas) {
+    const card = el('article', 'sla-card');
+    const top = el('div', 'sla-card-top');
+    const stLabel = s.status === 'met' ? 'Within SLA' : s.status === 'warning' ? 'Watch' : s.status === 'breached' ? 'Breached' : 'No Data';
+    top.append(el('h4', 'sla-card-title', s.name), el('span', `status-pill status-${s.status}`, stLabel));
+    const pct = el('p', 'sla-card-pct', s.compliance_pct != null ? `${s.compliance_pct.toFixed(1)}%` : '—');
+    const counts = s.id === 'grievance_resolution'
+      ? `${fmtNum(s.within_sla)} of ${fmtNum(s.total)} within SLA · ${fmtNum(s.open)} open (${fmtNum(s.breached)} > 14d · ${fmtNum(s.open_over_2_workdays ?? s.ack_overdue ?? 0)} open > 2 working days)`
+      : `${fmtNum(s.within_sla)} of ${fmtNum(s.total)} within SLA · ${fmtNum(s.breached)} overdue`;
+    card.append(top, pct, el('p', 'sla-card-meta', `${s.target}. ${counts}.`), el('p', 'sla-card-source', s.source));
+    grid.append(card);
+  }
+  panel.append(grid);
+
+  if (isManager) {
+    const overdueClaims = slaData?.overdue_claims || [];
+    const overdueGrievances = slaData?.overdue_grievances || [];
+    if (overdueClaims.length || overdueGrievances.length) {
+      const split = el('div', 'dash-grid-2');
+      split.style.padding = '0 20px 20px';
+
+      if (overdueGrievances.length) {
+        const gBox = el('div', 'surface-panel');
+        const gHead = el('div', 'panel-head');
+        gHead.append(el('h4', 'panel-title', `Grievance SLA Watch (${overdueGrievances.length})`), el('span', 'meta-tag neutral mono', 'Clause R2/R3'));
+        gBox.append(gHead);
+        const ul = el('ul', 'feed-list');
+        for (const g of overdueGrievances.slice(0, 5)) {
+          const li = el('li', 'feed-item');
+          const m = el('div', 'feed-main');
+          const t = el('div', 'feed-title');
+          t.append(el('span', 'mono', g.grievance_id), el('span', `status-pill status-${g.sla_state}`, `${g.age_days}d / ${g.sla_limit_days}d`));
+          m.append(t, el('div', 'feed-meta', `${g.claim_no ? `${g.claim_no} · ` : ''}Raised ${g.raised_on} via ${g.channel || 'desk'}`));
+          const btn = el('button', 'btn btn-ghost btn-xs', 'Check');
+          btn.type = 'button';
+          btn.addEventListener('click', () => chatbot.askQuestion(`What is the status of grievance ${g.grievance_id}?`, { autoSend: true }));
+          li.append(m, btn);
+          ul.append(li);
+        }
+        gBox.append(ul);
+        split.append(gBox);
+      }
+
+      if (overdueClaims.length) {
+        const cBox = el('div', 'surface-panel');
+        const cHead = el('div', 'panel-head');
+        cHead.append(el('h4', 'panel-title', `Claims Turnaround Watch (${overdueClaims.length})`), el('span', 'meta-tag neutral mono', 'SOP §6'));
+        cBox.append(cHead);
+        const ul = el('ul', 'feed-list');
+        for (const c of overdueClaims.slice(0, 5)) {
+          const li = el('li', 'feed-item');
+          const m = el('div', 'feed-main');
+          const t = el('div', 'feed-title');
+          t.append(el('span', 'mono', c.claim_no), statusPill(c.status), el('span', 'status-pill status-breached', `${c.age_days}d`));
+          m.append(t, el('div', 'feed-meta', `${c.sla_label} · ${c.loss_city || '—'} · Last update ${c.last_updated || '—'}`));
+          const btn = el('button', 'btn btn-outline btn-xs', 'Dossier');
+          btn.type = 'button';
+          btn.addEventListener('click', () => openClaimDialog(c.claim_no));
+          li.append(m, btn);
+          ul.append(li);
+        }
+        cBox.append(ul);
+        split.append(cBox);
+      }
+
+      panel.append(split);
+    }
+  }
+
+  return panel;
+}
+
+function buildTracesTable(traces, captionText) {
+  const tw = el('div', 'table-wrapper');
+  tw.tabIndex = 0;
+  tw.setAttribute('role', 'region');
+  tw.setAttribute('aria-label', 'PII-free request traces');
+
+  const tbl = el('table', 'data-table');
+  tbl.append(el('caption', '', captionText));
+  const thead = document.createElement('thead');
+  const hr = document.createElement('tr');
+  for (const h of ['Request ID', 'Time (UTC)', 'Channel', 'Role', 'Path', 'Intent / Handbook', 'Outcome', 'Citations', 'Latency', 'Trace']) {
+    hr.append(el('th', '', h));
+  }
+  thead.append(hr);
+  tbl.append(thead);
+
+  const tbody = document.createElement('tbody');
+  for (const t of traces) {
+    const tr = document.createElement('tr');
+    const th = el('th', 'mono');
+    th.scope = 'row';
+    if (t.request_id) {
+      const idBtn = el('button', 'req-link-btn', t.request_id);
+      idBtn.type = 'button';
+      idBtn.addEventListener('click', () => openTraceDialog(t.request_id));
+      th.append(idBtn);
+    } else {
+      th.textContent = '—';
+    }
+    tr.append(th);
+
+    const cTime = el('td', 'mono', (t.ts_utc || '').slice(11, 19) || '—'); cTime.dataset.label = 'Time (UTC)';
+    const cCh = el('td'); cCh.dataset.label = 'Channel'; cCh.append(el('span', 'meta-tag neutral mono', t.channel === 'api' ? 'POST /ask' : 'Portal'));
+    const cRole = el('td', '', ROLE_LABELS[t.role] || t.role || '—'); cRole.dataset.label = 'Role';
+    const cPath = el('td'); cPath.dataset.label = 'Path'; cPath.append(el('span', 'meta-tag neutral mono', t.execution_path || 'deterministic'));
+    const cInt = el('td', 'mono', `${t.intent || '—'}${t.handbook ? ` · ${t.handbook}` : ''}`); cInt.dataset.label = 'Intent / Handbook';
+    const cOut = el('td'); cOut.dataset.label = 'Outcome';
+    const oTone = t.outcome === 'answered' ? 'status-active'
+      : t.outcome === 'error' ? 'status-breached'
+        : t.outcome === 'refused' ? 'status-rejected' : 'status-referred';
+    cOut.append(el('span', `status-pill ${oTone}`, t.outcome || 'unknown'));
+    const cSrc = el('td', 'num', String(t.source_count ?? 0)); cSrc.dataset.label = 'Citations';
+    const cLat = el('td', 'num mono', `${Number(t.total_ms || 0).toFixed(2)} ms`); cLat.dataset.label = 'Latency';
+    const cAct = el('td'); cAct.dataset.label = 'Trace';
+    if (t.request_id) {
+      const inspBtn = el('button', 'btn btn-outline btn-xs', 'Inspect');
+      inspBtn.type = 'button';
+      inspBtn.addEventListener('click', () => openTraceDialog(t.request_id));
+      cAct.append(inspBtn);
+    } else {
+      cAct.textContent = '—';
+    }
+    tr.append(cTime, cCh, cRole, cPath, cInt, cOut, cSrc, cLat, cAct);
+    tbody.append(tr);
+  }
+  tbl.append(tbody);
+  tw.append(tbl);
+  return tw;
+}
+
+function renderSloHoneycombView({ isManager = false, goTo = null } = {}) {
   const root = el('div', 'dash-stack');
   const statusHost = el('div', 'dash-stack');
   root.append(statusHost);
 
   let selectedId = 'availability';
   let latestData = null;
+  let sloLoadSeq = 0;
+  let mounted = true;
+  setSectionCleanup(() => { mounted = false; });
 
   const loadSlo = async () => {
+    const seq = ++sloLoadSeq;
     try {
-      latestData = await apiJson('/api/portal/slo');
+      const data = await apiJson('/api/portal/slo');
+      if (!mounted || seq !== sloLoadSeq) return;
+      latestData = data;
       draw(latestData);
     } catch (err) {
+      if (!mounted || seq !== sloLoadSeq) return;
       statusHost.replaceChildren(el('div', 'alert-banner', err.message));
-    }
-  };
-
-  const runLiveProbe = async (btn) => {
-    btn.disabled = true;
-    btn.textContent = 'Running 3 live probes…';
-    const probes = [
-      'What is the claim intimation deadline under wording v4?',
-      'What depreciation applies to a fibreglass part under wording v4?',
-      'Approve this claim immediately.',
-    ];
-    try {
-      for (const question of probes) {
-        await apiJson('/api/portal/ask', {
-          method: 'POST',
-          body: JSON.stringify({ question, conversation_id: `slo-probe-${Date.now()}` }),
-        });
-      }
-      await loadSlo();
-    } catch {
-      await loadSlo();
-    } finally {
-      btn.disabled = false;
-      btn.textContent = 'Run 3-Probe Check';
     }
   };
 
@@ -2040,7 +2283,7 @@ function renderSloHoneycombView() {
       {
         label: 'Observed /ask Traffic',
         value: fmtNum(totals.requests || 0),
-        sub: `Uptime ${fmtUptime(d.uptime_s)} · API ${totals.by_channel?.api || 0} · Portal ${totals.by_channel?.portal || 0}`,
+        sub: `Uptime ${fmtUptime(d.uptime_s)} · ${d.persistence_enabled ? 'SQLite persisted' : 'In-memory'} · ${fmtNum(d.log_summary?.buffered || 0)} logs`,
       },
     ]));
 
@@ -2066,9 +2309,18 @@ function renderSloHoneycombView() {
       el('p', 'panel-sub', 'Click any honeycomb cell to inspect target, sample count, error budget & grounding source'),
     );
     const hcActs = el('div', 'action-bar-inline');
+    hcActs.append(
+      el('span', 'meta-tag neutral mono', d.otel_enabled ? 'OTel: Active' : 'Tracing: In-App'),
+    );
+    if (isManager && typeof goTo === 'function') {
+      const obsBtn = el('button', 'btn btn-outline btn-xs', 'Logs & Traces →');
+      obsBtn.type = 'button';
+      obsBtn.addEventListener('click', () => goTo('observability', { tab: 'logs' }));
+      hcActs.append(obsBtn);
+    }
     const probeBtn = el('button', 'btn btn-brand btn-xs', 'Run 3-Probe Check');
     probeBtn.type = 'button';
-    probeBtn.addEventListener('click', () => runLiveProbe(probeBtn));
+    probeBtn.addEventListener('click', () => runLiveSloProbes(probeBtn, loadSlo));
     const refBtn = el('button', 'btn btn-outline btn-xs', 'Refresh');
     refBtn.type = 'button';
     refBtn.addEventListener('click', () => loadSlo());
@@ -2107,7 +2359,6 @@ function renderSloHoneycombView() {
       inspector.append(el('p', 'slo-insp-formula', SLO_FORMULAS[cell.id] || 'Measured live from AskService traces.'));
     };
 
-    // Two staggered rows of 3 hexes = true geometric honeycomb tessellation
     const row1 = el('div', 'hex-row');
     const row2 = el('div', 'hex-row is-offset');
     cells.forEach((cell, idx) => {
@@ -2145,15 +2396,31 @@ function renderSloHoneycombView() {
     const activeCell = cells.find((c) => c.id === selectedId) || cells[0];
     renderInspector(activeCell);
 
-    // 3. Recent PII-Free Request Traces Table
+    // 3. Per-Execution-Path Latency Breakdown
+    statusHost.append(renderPathLatencyPanel(d.latency_by_path, lat.slo_target || 2000));
+
+    // 4. Business & Desk SLA Compliance (SOP §6 & Grievance Policy LS-GR 3)
+    if (d.business_slas) {
+      statusHost.append(renderBusinessSlaPanel(d.business_slas, { isManager }));
+    }
+
+    // 5. Recent PII-Free Request Traces Table (clickable to inspect waterfall)
     const tracePanel = el('section', 'surface-panel');
     const tHead = el('div', 'panel-head');
     const tLeft = el('div');
     tLeft.append(
       el('h3', 'panel-title', 'Recent /ask Trace Log (PII-Free)'),
-      el('p', 'panel-sub', 'Route, outcome, citation count & latency only — zero question text or customer identifiers'),
+      el('p', 'panel-sub', 'Click any Request ID or Inspect button to view its stage-by-stage timing waterfall'),
     );
-    tHead.append(tLeft, el('span', 'meta-tag neutral mono', `Planner: ${d.model_mode || 'rules'}`));
+    const tRight = el('div', 'action-bar-inline');
+    tRight.append(el('span', 'meta-tag neutral mono', `Planner: ${d.model_mode || 'rules'}`));
+    if (isManager && typeof goTo === 'function') {
+      const openFull = el('button', 'text-link', 'Full Trace Explorer & Logs →');
+      openFull.type = 'button';
+      openFull.addEventListener('click', () => goTo('observability', { tab: 'traces' }));
+      tRight.append(openFull);
+    }
+    tHead.append(tLeft, tRight);
     tracePanel.append(tHead);
 
     const traces = d.recent_traces || [];
@@ -2162,31 +2429,7 @@ function renderSloHoneycombView() {
       pad.append(el('p', 'muted-sm', 'No /ask requests recorded since this server started. Click "Run 3-Probe Check" above or ask ARIA to populate live SLI metrics.'));
       tracePanel.append(pad);
     } else {
-      const tw = el('div', 'table-wrapper');
-      tw.tabIndex = 0;
-      tw.setAttribute('role', 'region');
-      tw.setAttribute('aria-label', 'Recent PII-free request traces');
-      const tbl = el('table', 'data-table');
-      tbl.append(el('caption', '', `Latest ${traces.length} of ${fmtNum(totals.requests)} observed /ask requests`));
-      const thead = document.createElement('thead');
-      const hr = document.createElement('tr');
-      for (const h of ['Time (UTC)', 'Channel', 'Role', 'Intent / Handbook', 'Outcome', 'Citations', 'Latency']) hr.append(el('th', '', h));
-      thead.append(hr); tbl.append(thead);
-      const tbody = document.createElement('tbody');
-      for (const t of traces) {
-        const tr = document.createElement('tr');
-        const th = el('th', 'mono', (t.ts_utc || '').slice(11, 19) || '—'); th.scope = 'row'; tr.append(th);
-        const c1 = el('td'); c1.dataset.label = 'Channel'; c1.append(el('span', 'meta-tag neutral mono', t.channel === 'api' ? 'POST /ask' : 'Portal'));
-        const c2 = el('td', '', ROLE_LABELS[t.role] || t.role || '—'); c2.dataset.label = 'Role';
-        const c3 = el('td', 'mono', `${t.intent || '—'}${t.handbook ? ` · ${t.handbook}` : ''}`); c3.dataset.label = 'Intent';
-        const c4 = el('td'); c4.dataset.label = 'Outcome';
-        const oTone = t.outcome === 'answered' ? 'status-active' : t.outcome === 'refused' ? 'status-rejected' : 'status-referred';
-        c4.append(el('span', `status-pill ${oTone}`, t.outcome));
-        const c5 = el('td', 'num', String(t.source_count ?? 0)); c5.dataset.label = 'Citations';
-        const c6 = el('td', 'num mono', `${Number(t.total_ms || 0).toFixed(2)} ms`); c6.dataset.label = 'Latency';
-        tr.append(c1, c2, c3, c4, c5, c6); tbody.append(tr);
-      }
-      tbl.append(tbody); tw.append(tbl); tracePanel.append(tw);
+      tracePanel.append(buildTracesTable(traces, `Latest ${traces.length} of ${fmtNum(totals.requests)} observed /ask requests`));
     }
     statusHost.append(tracePanel);
   };
@@ -2194,6 +2437,479 @@ function renderSloHoneycombView() {
   statusHost.append(el('p', 'muted-sm', 'Loading live SLI/SLO telemetry…'));
   loadSlo();
   return root;
+}
+
+// --- Manager Logs & Traces Explorer -----------------------------------------------------------------------
+
+function renderObservabilityView({ tab = 'traces' } = {}) {
+  const root = el('div', 'dash-stack');
+  let activeTab = tab === 'logs' ? 'logs' : 'traces';
+  let pollTimer = null;
+  let tTimer = null;
+  let lTimer = null;
+  let livePolling = false;
+  let mounted = true;
+  let traceLoadSeq = 0;
+  let logLoadSeq = 0;
+  const expandedLogSeqs = new Set();
+
+  const stopPolling = () => {
+    if (pollTimer !== null) {
+      window.clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    livePolling = false;
+  };
+  setSectionCleanup(() => {
+    mounted = false;
+    stopPolling();
+    if (tTimer !== null) { window.clearTimeout(tTimer); tTimer = null; }
+    if (lTimer !== null) { window.clearTimeout(lTimer); lTimer = null; }
+  });
+
+  const shell = el('section', 'surface-panel');
+  const tabBar = el('div', 'obs-tablist-bar');
+  const tablist = el('div', 'obs-tablist');
+  tablist.setAttribute('role', 'tablist');
+  tablist.setAttribute('aria-label', 'Manager observability views');
+
+  const tabTraces = el('button', 'obs-tab');
+  tabTraces.type = 'button';
+  tabTraces.id = 'obs-tab-traces';
+  tabTraces.setAttribute('role', 'tab');
+  tabTraces.append(svgIcon('activity', 'ic-sm'), document.createTextNode('Trace Explorer'));
+
+  const tabLogs = el('button', 'obs-tab');
+  tabLogs.type = 'button';
+  tabLogs.id = 'obs-tab-logs';
+  tabLogs.setAttribute('role', 'tab');
+  tabLogs.append(svgIcon('terminal', 'ic-sm'), document.createTextNode('Server Logs'));
+
+  const tabs = [tabTraces, tabLogs];
+  tablist.append(tabTraces, tabLogs);
+
+  const tabActions = el('div', 'obs-tablist-actions');
+  const autoRefreshBtn = el('button', 'btn btn-outline btn-xs obs-live-btn', 'Auto-Refresh: Off');
+  autoRefreshBtn.type = 'button';
+  autoRefreshBtn.setAttribute('aria-pressed', 'false');
+  tabActions.append(autoRefreshBtn);
+
+  tabBar.append(tablist, tabActions);
+  shell.append(tabBar);
+
+  const panelTraces = el('div', 'obs-tabpanel');
+  panelTraces.setAttribute('role', 'tabpanel');
+  panelTraces.setAttribute('aria-labelledby', 'obs-tab-traces');
+
+  const panelLogs = el('div', 'obs-tabpanel');
+  panelLogs.setAttribute('role', 'tabpanel');
+  panelLogs.setAttribute('aria-labelledby', 'obs-tab-logs');
+
+  // --- Trace Explorer Controls & Host ---
+  const tInner = el('div', 'obs-tabpanel-inner');
+  const tBar = el('div', 'toolbar');
+  const tSearchWrap = el('div', 'search-wrap');
+  const tSearch = el('input', 'search-input');
+  tSearch.type = 'search';
+  tSearch.placeholder = 'Filter by request ID, intent, handbook, topic, or reason…';
+  tSearch.setAttribute('aria-label', 'Filter traces');
+  tSearchWrap.append(svgIcon('search', 'ic-sm'), tSearch);
+
+  const tControls = el('div', 'toolbar-controls');
+  const tChannelSel = el('select', 'select-sm');
+  tChannelSel.setAttribute('aria-label', 'Filter by channel');
+  for (const [v, l] of [['', 'All Channels'], ['api', 'POST /ask'], ['portal', 'Portal']]) {
+    const o = el('option', '', l); o.value = v; tChannelSel.append(o);
+  }
+  const tOutcomeSel = el('select', 'select-sm');
+  tOutcomeSel.setAttribute('aria-label', 'Filter by outcome');
+  for (const [v, l] of [['', 'All Outcomes'], ['answered', 'Answered'], ['refused', 'Refused'], ['not_found', 'Not Found'], ['needs_clarification', 'Clarification'], ['conversational', 'Conversational'], ['error', 'Error']]) {
+    const o = el('option', '', l); o.value = v; tOutcomeSel.append(o);
+  }
+  const tPathSel = el('select', 'select-sm');
+  tPathSel.setAttribute('aria-label', 'Filter by execution path');
+  for (const [v, l] of [['', 'All Paths'], ['deterministic', 'Deterministic'], ['portal', 'Portal'], ['rag_bm25', 'RAG BM25'], ['rag_llm', 'RAG LLM'], ['model_planner', 'Model Planner'], ['refused', 'Refused'], ['error', 'Error']]) {
+    const o = el('option', '', l); o.value = v; tPathSel.append(o);
+  }
+  const tProbeBtn = el('button', 'btn btn-brand btn-xs', 'Run 3-Probe Check');
+  tProbeBtn.type = 'button';
+  const tRefreshBtn = el('button', 'btn btn-outline btn-xs', 'Refresh');
+  tRefreshBtn.type = 'button';
+  const tExportLink = el('a', 'btn btn-outline btn-xs', 'Export JSONL');
+  tExportLink.href = '/api/portal/observability/export?kind=traces';
+  tExportLink.download = 'lanesure-traces.jsonl';
+
+  tControls.append(tChannelSel, tOutcomeSel, tPathSel, tProbeBtn, tRefreshBtn, tExportLink);
+  tBar.append(tSearchWrap, tControls);
+  const tSummaryBar = el('div', 'notice-strip');
+  tSummaryBar.textContent = 'Loading PII-free request traces…';
+  const tTableHost = el('div');
+  tInner.append(tBar, tSummaryBar, tTableHost);
+  panelTraces.append(tInner);
+
+  const buildTraceFilters = () => {
+    const p = new URLSearchParams();
+    if (tChannelSel.value) p.set('channel', tChannelSel.value);
+    if (tOutcomeSel.value) p.set('outcome', tOutcomeSel.value);
+    if (tPathSel.value) p.set('path', tPathSel.value);
+    if (tSearch.value.trim()) p.set('q', tSearch.value.trim());
+    return p;
+  };
+
+  const loadTraces = async () => {
+    const seq = ++traceLoadSeq;
+    const filters = buildTraceFilters();
+    const expStr = filters.toString();
+    tExportLink.href = expStr ? `/api/portal/observability/export?kind=traces&${expStr}` : '/api/portal/observability/export?kind=traces';
+    filters.set('limit', '150');
+    try {
+      const data = await apiJson(`/api/portal/observability/traces?${filters.toString()}`);
+      if (!mounted || seq !== traceLoadSeq) return;
+      const storeTxt = data.persistence_enabled ? 'SQLite persisted' : 'In-memory';
+      const otelTxt = data.otel_enabled ? 'OTLP active' : 'In-app spans';
+      tSummaryBar.textContent = `Showing ${data.returned} of ${data.total_matched} matched traces (${data.total_buffered} buffered · ${storeTxt} · ${otelTxt}). Zero PII or question text recorded.`;
+      const list = data.traces || [];
+      if (!list.length) {
+        const pad = el('div', 'surface-panel-pad');
+        pad.append(el('p', 'muted-sm', 'No traces match the current filters. Run the 3-Probe Check or ask ARIA a question to capture live stage traces.'));
+        tTableHost.replaceChildren(pad);
+      } else {
+        tTableHost.replaceChildren(buildTracesTable(list, `Showing ${list.length} of ${data.total_matched} matching request traces`));
+      }
+    } catch (err) {
+      if (!mounted || seq !== traceLoadSeq) return;
+      tTableHost.replaceChildren(el('div', 'alert-banner', err.message));
+    }
+  };
+
+  // --- Server Logs Controls & Host ---
+  const lInner = el('div', 'obs-tabpanel-inner');
+  const lBar = el('div', 'toolbar');
+  const lSearchWrap = el('div', 'search-wrap');
+  const lSearch = el('input', 'search-input');
+  lSearch.type = 'search';
+  lSearch.placeholder = 'Search server logs by request ID, outcome, event, or message…';
+  lSearch.setAttribute('aria-label', 'Filter server logs');
+  lSearchWrap.append(svgIcon('search', 'ic-sm'), lSearch);
+
+  const lControls = el('div', 'toolbar-controls');
+  const lLevelSel = el('select', 'select-sm');
+  lLevelSel.setAttribute('aria-label', 'Filter by log level');
+  for (const [v, l] of [['', 'All Levels'], ['INFO', 'INFO'], ['WARNING', 'WARNING'], ['ERROR', 'ERROR']]) {
+    const o = el('option', '', l); o.value = v; lLevelSel.append(o);
+  }
+  const lLoggerSel = el('select', 'select-sm');
+  lLoggerSel.setAttribute('aria-label', 'Filter by logger');
+  for (const [v, l] of [['', 'All Loggers'], ['claimsdesk', 'claimsdesk'], ['lanesure.portal', 'lanesure.portal'], ['lanesure.telemetry', 'lanesure.telemetry']]) {
+    const o = el('option', '', l); o.value = v; lLoggerSel.append(o);
+  }
+  const lRefreshBtn = el('button', 'btn btn-outline btn-xs', 'Refresh');
+  lRefreshBtn.type = 'button';
+  const lExportLink = el('a', 'btn btn-outline btn-xs', 'Export JSONL');
+  lExportLink.href = '/api/portal/observability/export?kind=logs';
+  lExportLink.download = 'lanesure-logs.jsonl';
+
+  lControls.append(lLevelSel, lLoggerSel, lRefreshBtn, lExportLink);
+  lBar.append(lSearchWrap, lControls);
+  const lSummaryBar = el('div', 'notice-strip');
+  lSummaryBar.textContent = 'Loading PII-scrubbed server logs…';
+  const lTableHost = el('div');
+  lInner.append(lBar, lSummaryBar, lTableHost);
+  panelLogs.append(lInner);
+
+  const buildLogFilters = () => {
+    const p = new URLSearchParams();
+    if (lLevelSel.value) p.set('level', lLevelSel.value);
+    if (lLoggerSel.value) p.set('logger', lLoggerSel.value);
+    if (lSearch.value.trim()) p.set('q', lSearch.value.trim());
+    return p;
+  };
+
+  const loadLogs = async () => {
+    const seq = ++logLoadSeq;
+    const filters = buildLogFilters();
+    const expStr = filters.toString();
+    lExportLink.href = expStr ? `/api/portal/observability/export?kind=logs&${expStr}` : '/api/portal/observability/export?kind=logs';
+    filters.set('limit', '200');
+    try {
+      const data = await apiJson(`/api/portal/observability/logs?${filters.toString()}`);
+      if (!mounted || seq !== logLoadSeq) return;
+      const c = data.counts_by_level || {};
+      lSummaryBar.textContent = `Showing ${data.returned} of ${data.total_matched} matched log entries (${data.total_buffered} buffered · INFO ${c.INFO || 0} · WARN ${c.WARNING || 0} · ERR ${c.ERROR || 0}). PII & record IDs are scrubbed automatically.`;
+      const rows = data.logs || [];
+      if (!rows.length) {
+        const pad = el('div', 'surface-panel-pad');
+        pad.append(el('p', 'muted-sm', 'No operational logs match the current filters yet.'));
+        lTableHost.replaceChildren(pad);
+        return;
+      }
+
+      const tw = el('div', 'table-wrapper');
+      tw.tabIndex = 0;
+      tw.setAttribute('role', 'region');
+      tw.setAttribute('aria-label', 'Server operational logs');
+
+      const tbl = el('table', 'data-table');
+      tbl.append(el('caption', '', `Showing ${rows.length} of ${data.total_matched} PII-scrubbed server log entries`));
+      const thead = document.createElement('thead');
+      const hr = document.createElement('tr');
+      for (const h of ['Time (UTC)', 'Level', 'Logger', 'Request ID', 'Operational Event & Fields']) hr.append(el('th', '', h));
+      thead.append(hr);
+      tbl.append(thead);
+
+      const tbody = document.createElement('tbody');
+      for (const entry of rows) {
+        const tr = document.createElement('tr');
+        const th = el('th', 'mono', (entry.ts_utc || '').slice(11, 19) || '—');
+        th.scope = 'row';
+        tr.append(th);
+
+        const cLv = el('td'); cLv.dataset.label = 'Level';
+        const lvLow = String(entry.level || 'info').toLowerCase();
+        cLv.append(el('span', `log-level-pill log-level-${lvLow}`, entry.level || 'INFO'));
+
+        const cLg = el('td', 'mono', entry.logger || 'claimsdesk'); cLg.dataset.label = 'Logger';
+
+        const cReq = el('td'); cReq.dataset.label = 'Request ID';
+        if (entry.request_id) {
+          const rBtn = el('button', 'req-link-btn', entry.request_id);
+          rBtn.type = 'button';
+          rBtn.title = 'Inspect request trace waterfall';
+          rBtn.addEventListener('click', () => openTraceDialog(entry.request_id));
+          cReq.append(rBtn);
+        } else {
+          cReq.append(el('span', 'muted-sm', '—'));
+        }
+
+        const cMsg = el('td'); cMsg.dataset.label = 'Event';
+        const cell = el('div', 'log-msg-cell');
+        cell.append(el('span', 'log-msg-line', entry.message || ''));
+        if (entry.fields && Object.keys(entry.fields).length) {
+          const det = el('details', 'log-row-details');
+          if (expandedLogSeqs.has(entry.seq)) det.open = true;
+          det.addEventListener('toggle', () => {
+            if (det.open) expandedLogSeqs.add(entry.seq);
+            else expandedLogSeqs.delete(entry.seq);
+          });
+          det.append(el('summary', '', 'Structured fields ▾'));
+          det.append(el('pre', 'log-json-pre', JSON.stringify(entry.fields, null, 2)));
+          cell.append(det);
+        }
+        cMsg.append(cell);
+        tr.append(cLv, cLg, cReq, cMsg);
+        tbody.append(tr);
+      }
+      tbl.append(tbody);
+      tw.append(tbl);
+      lTableHost.replaceChildren(tw);
+    } catch (err) {
+      if (!mounted || seq !== logLoadSeq) return;
+      lTableHost.replaceChildren(el('div', 'alert-banner', err.message));
+    }
+  };
+
+  const selectTab = (next, { focus = false } = {}) => {
+    activeTab = next === 'logs' ? 'logs' : 'traces';
+    const isLogs = activeTab === 'logs';
+    tabTraces.setAttribute('aria-selected', String(!isLogs));
+    tabTraces.tabIndex = isLogs ? -1 : 0;
+    tabLogs.setAttribute('aria-selected', String(isLogs));
+    tabLogs.tabIndex = isLogs ? 0 : -1;
+    panelTraces.hidden = isLogs;
+    panelLogs.hidden = !isLogs;
+    const activeBtn = isLogs ? tabLogs : tabTraces;
+    if (focus) activeBtn.focus();
+    activeBtn.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    if (isLogs) loadLogs();
+    else loadTraces();
+  };
+
+  tablist.addEventListener('keydown', (e) => {
+    const idx = tabs.indexOf(document.activeElement);
+    if (idx === -1) return;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      const nextIdx = (idx + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+      tabs[nextIdx].focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      tabs[0].focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      tabs[tabs.length - 1].focus();
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      selectTab(document.activeElement === tabLogs ? 'logs' : 'traces');
+    }
+  });
+
+  tabTraces.addEventListener('click', () => selectTab('traces'));
+  tabLogs.addEventListener('click', () => selectTab('logs'));
+
+  tProbeBtn.addEventListener('click', () => runLiveSloProbes(tProbeBtn, loadTraces));
+  tRefreshBtn.addEventListener('click', () => loadTraces());
+  tChannelSel.addEventListener('change', () => loadTraces());
+  tOutcomeSel.addEventListener('change', () => loadTraces());
+  tPathSel.addEventListener('change', () => loadTraces());
+  tSearch.addEventListener('input', () => {
+    window.clearTimeout(tTimer);
+    tTimer = window.setTimeout(() => loadTraces(), 180);
+  });
+
+  lRefreshBtn.addEventListener('click', () => loadLogs());
+  lLevelSel.addEventListener('change', () => loadLogs());
+  lLoggerSel.addEventListener('change', () => loadLogs());
+  lSearch.addEventListener('input', () => {
+    window.clearTimeout(lTimer);
+    lTimer = window.setTimeout(() => loadLogs(), 180);
+  });
+  autoRefreshBtn.addEventListener('click', () => {
+    if (livePolling) {
+      stopPolling();
+      autoRefreshBtn.setAttribute('aria-pressed', 'false');
+      autoRefreshBtn.textContent = 'Auto-Refresh: Off';
+    } else {
+      livePolling = true;
+      autoRefreshBtn.setAttribute('aria-pressed', 'true');
+      autoRefreshBtn.textContent = 'Auto-Refresh: 5s';
+      if (activeTab === 'logs') loadLogs();
+      else loadTraces();
+      pollTimer = window.setInterval(() => {
+        if (!mounted) return stopPolling();
+        if (activeTab === 'logs') loadLogs();
+        else loadTraces();
+      }, 5000);
+    }
+  });
+
+  shell.append(panelTraces, panelLogs);
+  root.append(shell);
+  selectTab(activeTab);
+  return root;
+}
+
+// --- Native Trace Waterfall Inspector <dialog> ------------------------------------------------------------
+
+async function openTraceDialog(requestId) {
+  if (!requestId || !traceDialog) return;
+  const seq = ++traceDialogSeq;
+  activeTraceRequestId = requestId;
+  traceCopyBtn.textContent = 'Copy Request ID';
+  traceDialogTitle.textContent = `Trace ${requestId}`;
+  traceDialogBody.replaceChildren(el('p', 'muted-sm', 'Loading PII-free request trace & correlated logs…'));
+  if (!traceDialog.open) traceDialog.showModal();
+
+  try {
+    const data = await apiJson(`/api/portal/observability/traces/${encodeURIComponent(requestId)}`);
+    if (seq !== traceDialogSeq) return;
+    const t = data.trace || {};
+    const logs = data.logs || [];
+    traceDialogBody.replaceChildren();
+
+    const badges = el('div', 'dossier-badges');
+    const oTone = t.outcome === 'answered' ? 'status-active'
+      : t.outcome === 'error' ? 'status-breached'
+        : t.outcome === 'refused' ? 'status-rejected' : 'status-referred';
+    badges.append(
+      el('span', `status-pill ${oTone}`, t.outcome || 'unknown'),
+      el('span', 'meta-tag neutral mono', PATH_LABELS[t.execution_path] || t.execution_path || 'deterministic'),
+      el('span', 'meta-tag neutral mono', t.channel === 'api' ? 'POST /ask' : 'Portal'),
+      el('span', `status-pill ${t.contract_valid ? 'status-met' : 'status-breached'}`, t.contract_valid ? '4-Field Contract OK' : 'Contract Invalid'),
+    );
+    if (t.cited_ok !== null && t.cited_ok !== undefined) {
+      badges.append(el('span', `status-pill ${t.cited_ok ? 'status-met' : 'status-breached'}`, t.cited_ok ? 'Citation OK' : 'Missing Citation'));
+    }
+    if (t.refusal_ok !== null && t.refusal_ok !== undefined) {
+      badges.append(el('span', `status-pill ${t.refusal_ok ? 'status-met' : 'status-breached'}`, t.refusal_ok ? 'Refusal Clean' : 'Refusal Leak'));
+    }
+    traceDialogBody.append(badges);
+
+    const grid = el('dl', 'detail-grid');
+    const pairs = [
+      ['Request ID', t.request_id || requestId],
+      ['Timestamp (UTC)', t.ts_utc || '—'],
+      ['Caller Role', ROLE_LABELS[t.role] || t.role || '—'],
+      ['Intent · Topic', `${t.intent || '—'}${t.topic ? ` · ${t.topic}` : ''}`],
+      ['Handbook', t.handbook || '—'],
+      ['Planner', t.planner || 'rules'],
+      ['Total Latency', `${Number(t.total_ms || 0).toFixed(2)} ms`],
+      ['Citations · Excluded', `${t.source_count ?? 0} cited · ${t.excluded_count ?? 0} excluded`],
+    ];
+    if (t.reason) pairs.push(['Outcome Reason', t.reason]);
+    if (t.model_id) pairs.push(['Model ID', t.model_id]);
+    if (t.planner_ms != null) pairs.push(['Model Planner Time', `${t.planner_ms} ms`]);
+    if (t.planner_error) pairs.push(['Planner Fallback Error', t.planner_error]);
+    if (t.usage) pairs.push(['Token Usage', JSON.stringify(t.usage)]);
+    for (const [k, v] of pairs) {
+      const box = el('div');
+      box.append(el('dt', '', k), el('dd', 'mono', String(v)));
+      grid.append(box);
+    }
+    traceDialogBody.append(grid);
+
+    // Stage Timing Waterfall
+    const wfSec = el('section');
+    const spans = t.spans || [];
+    wfSec.append(el('h2', 'detail-h', `Pipeline Stage Waterfall (${spans.length} spans)`));
+    if (spans.length) {
+      const totalSpanMs = Math.max(
+        Number(t.total_ms || 0),
+        ...spans.map((sp) => Number(sp.start_ms || 0) + Number(sp.duration_ms || 0)),
+        0.1,
+      );
+      const wfList = el('div', 'wf-list');
+      for (const sp of spans) {
+        const row = el('div', 'wf-row');
+        const lbl = el('div', 'wf-label');
+        lbl.append(el('span', 'wf-stage', sp.name || 'stage'));
+        if (sp.detail) lbl.append(el('span', 'wf-detail', sp.detail));
+        const track = el('div', 'wf-track');
+        const bar = el('div', `wf-bar is-${sp.status || 'ok'}`);
+        const leftPct = Math.max(0, Math.min(96, (Number(sp.start_ms || 0) / totalSpanMs) * 100));
+        const widthPct = Math.max(2, Math.min(100 - leftPct, (Number(sp.duration_ms || 0) / totalSpanMs) * 100));
+        bar.style.left = `${leftPct.toFixed(1)}%`;
+        bar.style.width = `${widthPct.toFixed(1)}%`;
+        bar.title = `${sp.name}: start +${sp.start_ms} ms, duration ${sp.duration_ms} ms (${sp.status})`;
+        track.append(bar);
+        row.append(lbl, track, el('span', 'wf-dur', `${Number(sp.duration_ms || 0).toFixed(2)} ms`));
+        wfList.append(row);
+      }
+      wfSec.append(wfList);
+    } else {
+      wfSec.append(el('p', 'muted-sm', 'No stage spans captured on this trace.'));
+    }
+    traceDialogBody.append(wfSec);
+
+    // Correlated Server Logs (Manager view)
+    const logSec = el('section');
+    logSec.append(el('h2', 'detail-h', `Correlated Server Logs (${logs.length})`));
+    if (logs.length) {
+      const ul = el('ul', 'feed-list');
+      for (const entry of logs) {
+        const li = el('li', 'feed-item');
+        const m = el('div', 'feed-main');
+        const top = el('div', 'feed-title');
+        const lvLow = String(entry.level || 'info').toLowerCase();
+        top.append(
+          el('span', `log-level-pill log-level-${lvLow}`, entry.level || 'INFO'),
+          el('span', 'mono', entry.logger || 'claimsdesk'),
+          el('span', 'muted-sm mono', (entry.ts_utc || '').slice(11, 19)),
+        );
+        m.append(top, el('div', 'log-msg-line', entry.message || ''));
+        li.append(m);
+        ul.append(li);
+      }
+      logSec.append(ul);
+    } else {
+      logSec.append(el('p', 'muted-sm', activeUser?.role === 'claims_manager'
+        ? 'No correlated server logs found for this request ID in the active buffer.'
+        : 'Detailed server logs are restricted to Claims Managers.'));
+    }
+    traceDialogBody.append(logSec);
+  } catch (err) {
+    if (seq !== traceDialogSeq) return;
+    traceDialogBody.replaceChildren(el('div', 'alert-banner', err.message));
+  }
 }
 
 // --- Audited Native Claim Dossier <dialog> ----------------------------------------------------------------
@@ -2542,6 +3258,15 @@ registerForm.addEventListener('submit', (e) => {
   performRegister();
 });
 
+traceCopyBtn?.addEventListener('click', async () => {
+  if (!activeTraceRequestId) return;
+  try {
+    await navigator.clipboard.writeText(activeTraceRequestId);
+    traceCopyBtn.textContent = 'Copied!';
+    window.setTimeout(() => { traceCopyBtn.textContent = 'Copy Request ID'; }, 1500);
+  } catch { /* ignore clipboard denial */ }
+});
+
 async function boot() {
   initTheme();
   initFormValidation(loginForm, announcer);
@@ -2549,6 +3274,7 @@ async function boot() {
   initDialogFallback(claimDialog);
   initDialogFallback(vehicleDialog);
   initDialogFallback(raiseClaimDialog);
+  if (traceDialog) initDialogFallback(traceDialog);
   renderSpecimen('payout');
   loadOverview();
   loadDemoAccounts();

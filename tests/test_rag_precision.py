@@ -222,3 +222,83 @@ def test_llm_chain_shares_one_deadline(monkeypatch):
     assert res is None and err
     assert time.monotonic() - started < 1.4
     assert len(budgets) <= 2 and (len(budgets) < 2 or budgets[1] < 0.6)
+
+
+# 6. The LLM only sees eligible clauses; ranking and unknown items -----------------------------------
+
+@pytest.fixture(scope="module")
+def rag_idx():
+    return RagDocumentIndex.from_documents(ROOT / "data" / "documents")
+
+
+def _capture_llm(monkeypatch):
+    import rag_fallback
+
+    seen: list[list[str]] = []
+
+    def fake_llm(question, hits, env, **kw):
+        seen.append([h.chunk.citation for h in hits])
+        return None, "test"
+
+    monkeypatch.setattr(rag_fallback, "_synthesize_with_free_llm", fake_llm)
+    return seen
+
+
+@pytest.mark.parametrize("question", [
+    "what is policy on pipeline tyres",
+    "Are head injuries covered in the claim?",
+    "Do you cover damage to personal items inside the car ?",
+    "is damage to my car audio system covered",
+])
+def test_llm_is_not_called_when_no_clause_is_eligible(monkeypatch, rag_idx, question):
+    """Partial or homonym matches never reach the model, so it can't phrase them as an answer."""
+    seen = _capture_llm(monkeypatch)
+    res = answer_with_rag_fallback(rag_idx, question, "customer", EvidenceLedger(), env={"RAG_LLM_ENABLED": "1"})
+    assert seen == []
+    assert res is None or (res.outcome == "not_found" and res.citations == [])
+
+
+def test_llm_receives_only_eligible_clauses(monkeypatch, rag_idx):
+    seen = _capture_llm(monkeypatch)
+    answer_with_rag_fallback(rag_idx, "is flood damage covered", "customer", EvidenceLedger(),
+                             env={"RAG_LLM_ENABLED": "1"})
+    assert seen and seen[0][0].endswith("clause C1")
+    # the engine-water exclusion is reached only through the synonym "water", so it follows C1
+    assert all(not c.endswith("clause E4") for c in seen[0][:1])
+
+
+@pytest.mark.parametrize("question", [
+    "is flood damage covered",
+    "what is lanesure policy about flood damage",
+    "does my policy cover flood",
+])
+def test_literal_granting_clause_leads(real_service, question):
+    """C1 says 'flood' and grants cover; the engine-water exclusion and desk tables come after it."""
+    resp, trace = _ask(real_service, question)
+    assert trace.outcome == "answered", resp.answer
+    assert resp.sources[0].endswith("clause C1"), resp.sources
+
+
+@pytest.mark.parametrize("question", [
+    "What is your policy on seed damages",
+    "does the policy cover damage from a meteorite",
+    "is my hovercraft insured",
+])
+def test_items_the_documents_never_mention_say_so(real_service, question):
+    resp, trace = _ask(real_service, question)
+    assert trace.outcome == "not_found", (question, resp.answer)
+    assert resp.sources == []
+
+
+@pytest.mark.parametrize("question", [
+    "What does my policy cover?",
+    "asdfghjkl blorp qwerty",
+])
+def test_vague_or_gibberish_still_asks_to_clarify(real_service, question):
+    _resp, trace = _ask(real_service, question)
+    assert trace.outcome == "needs_clarification"
+
+
+def test_close_misspelling_is_not_treated_as_unknown_item(rag_idx):
+    assert rag_idx.looks_like_typo(_stem("deductable"))
+    assert not rag_idx.looks_like_typo(_stem("seed"))

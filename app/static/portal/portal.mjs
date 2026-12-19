@@ -2,7 +2,7 @@
 // Enterprise Customer / Executive / Manager Dashboards & Audited Claim Dossier.
 // Every dynamic DOM node uses createElement + textContent (zero untrusted innerHTML).
 
-import { createPortalChatbot } from './chatbot.mjs?v=20261219f';
+import { createPortalChatbot } from './chatbot.mjs?v=20261219h';
 
 const ROLE_LABELS = {
   customer: 'Policyholder',
@@ -360,7 +360,11 @@ function setSectionCleanup(fn) {
   activeSectionCleanup = typeof fn === 'function' ? fn : null;
 }
 
-const chatbot = createPortalChatbot({ onOpenClaim: (claimNo) => openClaimDialog(claimNo) });
+const chatbot = createPortalChatbot({
+  onOpenClaim: (claimNo) => openClaimDialog(claimNo),
+  onOpenSupport: () => { if (activeNavApi) activeNavApi.selectSection('help'); },
+  onRaiseClaim: () => openRaiseClaimDialog(),
+});
 
 function setAuthTab(tab) {
   const isReg = tab === 'register';

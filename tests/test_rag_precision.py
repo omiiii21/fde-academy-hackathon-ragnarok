@@ -20,8 +20,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "app"))
 
 from contract import AskRequest, User  # noqa: E402
+from local_tts import check_speech_safety  # noqa: E402
 from portal import PortalAskRequest, _resolve_seeded_account  # noqa: E402
-from portal_answers import _LIST_VEHICLES, _is_portfolio_listing, portal_lookup  # noqa: E402
+from portal_answers import (  # noqa: E402
+    _LIST_VEHICLES,
+    _is_portfolio_listing,
+    portal_lookup,
+    record_human_offer_state,
+)
 from portal_store import PortalStore  # noqa: E402
 from rag_fallback import _synthesize_with_free_llm, answer_with_rag_fallback  # noqa: E402
 from rag_index import RagDocumentIndex, _stem, _tokenize  # noqa: E402
@@ -343,3 +349,92 @@ def test_vague_or_gibberish_still_asks_to_clarify(real_service, question):
 def test_close_misspelling_is_not_treated_as_unknown_item(rag_idx):
     assert rag_idx.looks_like_typo(_stem("deductable"))
     assert not rag_idx.looks_like_typo(_stem("seed"))
+
+
+# 7. Accidental damage next-steps guidance & human handoff ------------------------------------------
+
+@pytest.mark.parametrize("question", [
+    "I got dent on the left door and right door what can i DO",
+    "my car bumper got scratched in parking, what should I do?",
+    "I had a minor accident, what are my next steps?",
+])
+def test_damage_next_steps_gives_grounded_claim_procedure(portal_ask, question):
+    resp, trace = portal_ask(question)
+    assert trace.outcome == "answered", (question, resp.answer)
+    assert trace.topic == "claim_procedure_guidance"
+    assert any(s.endswith("clause C1") for s in resp.sources), resp.sources
+    assert any(s.endswith("clause F1") for s in resp.sources), resp.sources
+    assert any(s.endswith("clause F3") for s in resp.sources), resp.sources
+    assert any(s.endswith("clause F4") for s in resp.sources), resp.sources
+    # CU-12288's policies are Wording v3 -> 7 days reporting window from clause F1
+    assert "7 days" in resp.answer
+
+
+def test_preexisting_dent_coverage_question_is_not_hijacked_by_damage_steps(portal_ask):
+    resp, trace = portal_ask("Will you pay for a dent that was already there the day before my insurance began?")
+    assert trace.topic != "claim_procedure_guidance"
+    assert resp.refused is False
+
+
+@pytest.mark.parametrize("question", [
+    "what is policy on pipeline tyres",
+    "What is your policy on seed damages",
+    "is damage to my car audio system covered",
+    "Are head injuries covered in the claim?",
+])
+def test_unanswerable_not_found_offers_human_agent(real_service, question):
+    resp, trace = _ask(real_service, question)
+    assert trace.outcome == "not_found", (question, resp.answer)
+    assert "talk to a human" in resp.answer.lower(), resp.answer
+    ok, _reason = check_speech_safety(resp.answer)
+    assert ok is True
+
+
+def test_human_handoff_followup_yes_and_decline(real_service, tmp_path):
+    store = PortalStore(tmp_path / "portal_handoff.db")
+    try:
+        profile = _resolve_seeded_account(real_service.db, "CU-12288")
+        conv = uuid.uuid4().hex
+
+        def turn(q: str):
+            req = PortalAskRequest(question=q, conversation_id=conv)
+            out = portal_lookup(real_service, store, profile, req)
+            if out is None:
+                out = real_service.ask_traced(AskRequest(
+                    question=q,
+                    user=User(id=profile["id"], role="customer"),
+                    conversation_id=f"portal:{profile['id']}:{conv}",
+                ))
+            record_human_offer_state(profile["id"], conv, out[0], out[1])
+            return out
+
+        r1, t1 = turn("What is your policy on seed damages")
+        assert t1.outcome == "not_found"
+        assert "talk to a human" in r1.answer.lower()
+
+        r2, t2 = turn("yes")
+        assert t2.outcome == "answered"
+        assert t2.topic == "human_handoff"
+        assert r2.sources == ["Circular_LS-CL-2025-09.pdf"]
+        assert "8 AM to 10 PM" in r2.answer
+        ok, _reason = check_speech_safety(r2.answer)
+        assert ok is True
+
+        # Trigger again and politely decline
+        r3, t3 = turn("is damage to my car audio system covered")
+        assert t3.outcome == "not_found"
+        r4, t4 = turn("no thanks")
+        assert t4.outcome == "conversational"
+        assert t4.topic == "human_handoff_declined"
+        assert r4.sources == []
+    finally:
+        store.close()
+
+
+def test_direct_talk_to_human_request(portal_ask):
+    resp, trace = portal_ask("I want to talk to a human agent")
+    assert trace.outcome == "answered"
+    assert trace.topic == "human_handoff"
+    assert resp.sources == ["Circular_LS-CL-2025-09.pdf"]
+    ok, _reason = check_speech_safety(resp.answer)
+    assert ok is True

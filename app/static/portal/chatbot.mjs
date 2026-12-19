@@ -28,7 +28,7 @@ import {
   friendlySourceLabel,
   preparePromptSuggestions,
   statusDisplayHeading,
-} from './aria-voice.mjs?v=20261219f';
+} from './aria-voice.mjs?v=20261219h';
 
 const ROLE_SCOPE_COPY = {
   customer: 'Own records only',
@@ -107,6 +107,7 @@ const ICONS = {
   flag: ['M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z', 'M4 22v-7'],
   user: ['M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2', 'M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z'],
   search: ['M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16z', 'M21 21l-4.35-4.35'],
+  phone: ['M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z'],
   close: ['M18 6L6 18', 'M6 6l12 12'],
 };
 
@@ -163,7 +164,7 @@ function appendFormattedAnswer(container, text, onOpenClaim) {
   }
 }
 
-export function createPortalChatbot({ onOpenClaim = null } = {}) {
+export function createPortalChatbot({ onOpenClaim = null, onOpenSupport = null, onRaiseClaim = null } = {}) {
   const layout = document.getElementById('app-layout');
   const panel = document.getElementById('assistant-panel');
   const launcher = document.getElementById('assistant-launcher');
@@ -1106,14 +1107,73 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
     scrollToBottom(true);
   }
 
-  function buildContextualFollowups(response, meta) {
+  function buildHumanHandoffCard(isCustomer) {
+    const box = elNode('div', 'human-handoff-box');
+    const head = elNode('div', 'human-handoff-head');
+    head.append(makeSvg(ICONS.phone, 'ic-xs'), elNode('span', '', 'LaneSure Claims Desk · Human Support'));
+    const rows = elNode('div', 'human-handoff-rows');
+
+    const r1 = elNode('div', 'human-handoff-row');
+    r1.append(
+      elNode('span', 'human-handoff-k', 'Recorded Motor Claims Helpline'),
+      elNode('span', 'human-handoff-v', '8 AM – 10 PM · All Days (incl. Public Holidays)'),
+    );
+    const r2 = elNode('div', 'human-handoff-row');
+    r2.append(
+      elNode('span', 'human-handoff-k', 'Claims Desk Email'),
+      elNode('span', 'human-handoff-v mono', 'claims.desk@lanesure.example'),
+    );
+    rows.append(r1, r2);
+
+    const actions = elNode('div', 'human-handoff-actions');
+    const copyEmailBtn = elNode('button', 'followup-chip', 'Copy email');
+    copyEmailBtn.type = 'button';
+    copyEmailBtn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText('claims.desk@lanesure.example');
+        copyEmailBtn.textContent = 'Copied';
+        setTimeout(() => { copyEmailBtn.textContent = 'Copy email'; }, 1500);
+      } catch { /* ignore clipboard denial */ }
+    });
+    actions.append(copyEmailBtn);
+
+    if (isCustomer && onOpenSupport) {
+      const openBtn = elNode('button', 'followup-chip is-action', 'Open Helpline & Contact');
+      openBtn.type = 'button';
+      openBtn.addEventListener('click', () => {
+        if (isTouchOrSmallViewport()) setOpen(false);
+        onOpenSupport();
+      });
+      actions.append(openBtn);
+    }
+
+    box.append(head, rows, actions);
+    return box;
+  }
+
+  function buildContextualFollowups(response, meta, outcome) {
     const chips = [];
     const mentioned = claimsNamed(`${response.answer || ''} ${lastQuestion || ''}`);
     const claimNo = mentioned[0] || activeCaseId;
     const isCustomer = currentUser?.role === 'customer';
     const intent = meta?.intent || '';
+    const offersHuman = !response.refused && (
+      outcome === 'not_found'
+      || outcome === 'uncited'
+      || /talk to a human/i.test(response.answer || '')
+    );
 
-    if (meta?.outcome === 'conversational' && (meta?.topic === 'greeting' || meta?.topic === 'capabilities' || meta?.topic === 'smalltalk')) {
+    if (offersHuman) {
+      chips.push({ label: 'Talk to a human', question: 'Yes, I would like to talk to a human', primary: true });
+      if (isCustomer && onOpenSupport) {
+        chips.push({ label: 'Helpline & Contact', action: 'open_support' });
+      }
+    } else if (meta?.topic === 'claim_procedure_guidance' || meta?.topic === 'portal_howto') {
+      if (isCustomer && onRaiseClaim) {
+        chips.push({ label: '+ Raise a Claim', action: 'raise_claim', primary: true });
+      }
+      chips.push({ label: 'Talk to a human', question: 'I want to talk to a human' });
+    } else if (meta?.outcome === 'conversational' && (meta?.topic === 'greeting' || meta?.topic === 'capabilities' || meta?.topic === 'smalltalk')) {
       if (isCustomer) {
         chips.push(
           { label: 'My insured vehicles', question: 'What vehicles do I have?' },
@@ -1159,10 +1219,21 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
     if (!chips.length) return null;
     const bar = elNode('div', 'chat-followups');
     for (const c of chips.slice(0, 3)) {
-      const b = elNode('button', `followup-chip${c.dossier ? ' is-action' : ''}`, c.label);
+      const isAction = Boolean(c.dossier || c.primary || c.action);
+      const b = elNode('button', `followup-chip${isAction ? ' is-action' : ''}`, c.label);
       b.type = 'button';
       if (c.dossier) {
         b.addEventListener('click', () => onOpenClaim(c.dossier));
+      } else if (c.action === 'open_support' && onOpenSupport) {
+        b.addEventListener('click', () => {
+          if (isTouchOrSmallViewport()) setOpen(false);
+          onOpenSupport();
+        });
+      } else if (c.action === 'raise_claim' && onRaiseClaim) {
+        b.addEventListener('click', () => {
+          if (isTouchOrSmallViewport()) setOpen(false);
+          onRaiseClaim();
+        });
       } else {
         b.addEventListener('click', () => askQuestion(c.question, { autoSend: true }));
       }
@@ -1281,6 +1352,10 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
     appendFormattedAnswer(ans, response.answer, onOpenClaim);
     card.append(ans);
 
+    if (!response.refused && (meta?.topic === 'human_handoff' || meta?.topic === 'helpline_info')) {
+      card.append(buildHumanHandoffCard(isCustomer));
+    }
+
     // Scannable Source Pills (friendly for customers, verbatim citation on hover & in evidence drawer)
     const parsedSources = response.sources.map((raw) => friendlySourceLabel(parseSource(raw), { isCustomer }));
     if (parsedSources.length > 0) {
@@ -1360,7 +1435,7 @@ export function createPortalChatbot({ onOpenClaim = null } = {}) {
     messagesEl.append(card);
 
     // Contextual Follow-Up Chips below latest reply
-    const followups = buildContextualFollowups(response, meta);
+    const followups = buildContextualFollowups(response, meta, outcome);
     if (followups) messagesEl.append(followups);
 
     if (shouldFollow) {

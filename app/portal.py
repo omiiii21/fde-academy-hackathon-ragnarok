@@ -38,7 +38,7 @@ from auth import Caller, ScopedReader, mask_contact
 from business_sla import compute_business_slas
 from contract import MAX_QUESTION_CHARS, AskRequest, User
 from local_tts import DEFAULT_VOICE, MAX_SPEECH_CHARS, LocalKokoroTts
-from portal_answers import portal_lookup
+from portal_answers import portal_lookup, record_human_offer_state
 from portal_store import (
     ALLOWED_ADDONS,
     ALLOWED_CAUSES,
@@ -1207,6 +1207,7 @@ def build_portal_router(get_service: Callable[[], Any], store: PortalStore) -> A
             conversation_id=f"portal:{profile['id']}:{req.conversation_id}" if req.conversation_id else None,
         )
         resp, trace = portal_lookup(svc, store, profile, req) or svc.ask_traced(ask_req)
+        record_human_offer_state(profile["id"], req.conversation_id, resp, trace)
         svc.telemetry.record_ask(resp, trace, channel="portal", http_ok=True)
         return JSONResponse({
             **resp.model_dump(),

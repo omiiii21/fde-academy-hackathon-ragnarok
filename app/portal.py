@@ -1096,6 +1096,8 @@ def mount_portal(app: FastAPI, get_service: Callable[[], Any], *, portal_store: 
                 response.headers.setdefault(k, v)
             if request.url.path.startswith("/api/portal/"):
                 response.headers.setdefault("Cache-Control", "no-store")
+            elif request.url.path == "/" or request.url.path.endswith((".html", ".css", ".mjs", ".js")):
+                response.headers["Cache-Control"] = "no-cache, must-revalidate"
         return response
 
     if PORTAL_STATIC_DIR.is_dir():

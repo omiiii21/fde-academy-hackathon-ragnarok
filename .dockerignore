@@ -14,3 +14,6 @@ eval
 *.log
 .DS_Store
 portal_state.db*
+
+# Do not package restricted source material in the anonymous judging image.
+data/documents/2[34]_*

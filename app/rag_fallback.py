@@ -251,3 +251,42 @@ def answer_with_rag_fallback(
     if llm_result is not None:
         return llm_result
     return _synthesize_extractive(hits)
+
+
+_GENERIC_COVERAGE_TERMS: frozenset[str] = frozenset({
+    "about", "all", "and", "any", "anything", "applies", "apply", "are", "benefit", "benefits",
+    "can", "car", "cars", "claim", "claims", "clause", "clauses", "could", "cover", "coverage",
+    "covered", "covers", "damage", "damaged", "damages", "detail", "details", "did", "does",
+    "everything", "excluded", "exclusion", "exclusions", "explain", "for", "from", "general",
+    "get", "have", "help", "how", "include", "included", "includes", "insurance", "insured",
+    "into", "lanesure", "loss", "losses", "may", "mean", "mine", "motor", "not", "option",
+    "options", "our", "own", "package", "part", "parts", "plan", "please", "policies", "policy",
+    "private", "rule", "rules", "say", "says", "section", "should", "something", "tell", "that",
+    "the", "their", "them", "these", "they", "this", "type", "types", "under", "vehicle",
+    "vehicles", "version", "what", "when", "where", "which", "who", "why", "will", "with",
+    "wording", "work", "works", "would", "you", "your",
+})
+
+
+def unmentioned_coverage_item_result(question: str) -> WorkerResult | None:
+    """When a caller asks a specific coverage question (e.g. 'damaged stereo or sound system')
+    and BM25 RAG finds zero matching clauses across LaneSure's trusted documents, return an honest
+    not_found reply instead of asking 'Which part of your cover do you mean?'.
+    Truly vague questions ('What does my policy cover?') return None so clarification still runs.
+    """
+    tokens = re.findall(r"[a-z]{3,}", (question or "").lower())
+    specific = [t for t in tokens if t not in _GENERIC_COVERAGE_TERMS]
+    if not specific:
+        return None
+    return WorkerResult(
+        outcome="not_found",
+        answer=(
+            "LaneSure's published policy documents don't state a specific rule for that item, "
+            "so I can't confirm whether it is covered or excluded. "
+            "For items not specifically addressed in the policy wording, please check with the "
+            "LaneSure Claims Desk."
+        ),
+        value="not_found",
+        citations=[],
+        reason="coverage_item_not_in_wording",
+    )

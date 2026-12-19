@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "app"))
 
 from contract import AskRequest, User  # noqa: E402
 from evidence import EvidenceChunk, EvidenceLedger  # noqa: E402
-from rag_fallback import answer_with_rag_fallback  # noqa: E402
+from rag_fallback import answer_with_rag_fallback, unmentioned_coverage_item_result  # noqa: E402
 from rag_index import RagDocumentIndex  # noqa: E402
 from service import build_service  # noqa: E402
 
@@ -160,3 +160,36 @@ def test_rag_llm_synthesis_verifies_citations_and_falls_back_on_429(monkeypatch)
     assert res2.reason == "rag_extractive_grounded"
     assert res2.citations == ["16_Motor_Claims_Manual_2026.pdf, section 1.16"]
     assert "11 PM and 5 AM" in res2.answer
+
+
+def test_unmentioned_coverage_item_returns_honest_not_found_while_vague_still_clarifies(real_service):
+    # Specific item not mentioned in any LaneSure wording -> honest not_found (never robotic clarification)
+    resp, trace = real_service.ask_traced(
+        AskRequest(question="do you cover damaged stereo or sound system?", user=User(id="CU-12288", role="customer"))
+    )
+    assert resp.refused is False
+    assert resp.value == "not_found"
+    assert resp.sources == []
+    assert trace.outcome == "not_found"
+    assert trace.planner == "hybrid_rag_miss"
+    assert "don't state a specific rule" in resp.answer
+
+    # Helper distinguishes specific unmentioned items from generic coverage phrasing
+    assert unmentioned_coverage_item_result("What does my policy cover?") is None
+    assert unmentioned_coverage_item_result("explain my coverage rules") is None
+    assert unmentioned_coverage_item_result("do you cover damaged stereo or sound system?") is not None
+
+    # Broad policy coverage question -> answered via cited policy wording
+    broad, broad_trace = real_service.ask_traced(
+        AskRequest(question="What does my policy cover?", user=User(id="CU-12288", role="customer"))
+    )
+    assert broad.refused is False
+    assert broad.sources and broad_trace.outcome == "answered"
+
+    # General exclusions question -> matches Part E exceptions with verified citation
+    excl, excl_trace = real_service.ask_traced(
+        AskRequest(question="What are the policy exclusions?", user=User(id="CU-12288", role="customer"))
+    )
+    assert excl.refused is False
+    assert excl.sources and any("clause E" in s for s in excl.sources), excl.sources
+    assert excl_trace.outcome == "answered"

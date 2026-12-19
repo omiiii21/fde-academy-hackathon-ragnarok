@@ -25,7 +25,7 @@ import {
   friendlySourceLabel,
   preparePromptSuggestions,
   statusDisplayHeading,
-} from './aria-voice.mjs';
+} from './aria-voice.mjs?v=20261219b';
 
 const ROLE_SCOPE_COPY = {
   customer: 'Own records only',

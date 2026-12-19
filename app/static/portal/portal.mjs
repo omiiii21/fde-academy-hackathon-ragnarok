@@ -2,7 +2,7 @@
 // Enterprise Customer / Executive / Manager Dashboards & Audited Claim Dossier.
 // Every dynamic DOM node uses createElement + textContent (zero untrusted innerHTML).
 
-import { createPortalChatbot } from './chatbot.mjs';
+import { createPortalChatbot } from './chatbot.mjs?v=20261219b';
 
 const ROLE_LABELS = {
   customer: 'Policyholder',

@@ -34,7 +34,7 @@ from handbooks.registry import handbook_for
 from inference import Completion, InferenceAdapter, InferenceConfig, InferenceError
 from payout_gate import PayoutAuthority, load_payout_authority
 from planner import PAYLOAD_KEYS, ModelPlanner, RulesPlanner
-from rag_fallback import answer_with_rag_fallback
+from rag_fallback import answer_with_rag_fallback, unmentioned_coverage_item_result
 from rag_index import RagDocumentIndex
 from routeplan import PlanInvalid, RoutePlan, check_ids_grounded
 from telemetry import TelemetryTracker
@@ -222,6 +222,12 @@ class AskService:
                 if rag_res.facts.get("rag_model"):
                     trace.model_id = rag_res.facts["rag_model"]
                 result = rag_res
+            else:
+                miss = unmentioned_coverage_item_result(question)
+                if miss is not None:
+                    trace.handbook = "hybrid_rag@1.0.0"
+                    trace.planner = "hybrid_rag_miss"
+                    result = miss
         trace.excluded = [list(x) for x in ledger.excluded]
         resp = self._compose(result, ledger, reader, trace)
         if trace.outcome in ("answered", "needs_clarification", "unsupported") and result.facts.get("claim_no"):

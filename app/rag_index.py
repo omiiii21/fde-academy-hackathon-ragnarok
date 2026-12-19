@@ -88,6 +88,8 @@ _SYNONYMS: dict[str, tuple[str, ...]] = {
     "racing": ("speed", "testing", "reliability"),
     "key": ("keys", "lock"),
     "fire": ("explosion", "self-ignition", "lightning"),
+    "exclusion": ("exceptions", "exception", "excluded"),
+    "exclusions": ("exceptions", "exception", "excluded"),
     "riot": ("strike", "malicious"),
     "earthquake": ("flood", "storm", "cyclone"),
 }

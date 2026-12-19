@@ -33,6 +33,9 @@ Reproduce locally with `PYTHONPATH=app python eval/app/retrieval_recall.py data/
 
 A fresh local run on `c1da1c2`, with model calls disabled and the pinned bulletin copies from main, scored **97/110 checked points (40/44)**. The payable-evidence startup gate passed. The run did not reproduce the earlier team-reported 110/110; four media/record scenarios failed. Neither run is the organizer-required live scorecard.
 
+
+A follow-up [local run](SCORECARD.md) with the declared image and spreadsheet dependencies installed scored **107/110 (43/44)**. All attempted cases passed; one restricted-evidence case was not attempted. No live score or voice points are claimed.
+
 ## Regression tests
 
 ```bash

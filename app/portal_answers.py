@@ -925,7 +925,7 @@ def portal_lookup(svc, store, profile, req):
             return finish(outcome, answer, value, sources)
 
     # --- Path 6: If surgical typo correction fixed a domain keyword, forward cleaned question to AskService ---
-    if had_typos and plan.intent != "unknown":
+    if had_typos:
         ask_uid = (_linked_customer_id(profile) or ("CU-" + ("0" * 6))) if profile["role"] == "customer" else profile["id"]
         ask_req = AskRequest(
             question=fixed_q,

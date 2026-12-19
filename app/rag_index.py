@@ -158,6 +158,9 @@ while of at by for with about against between into through during before after a
 down in out on off over under again further then once here there when where why how all both each few
 more most other some such no nor not only own same so than too very can will just don should now
 would could might must shall may also ever even still yet already really quite rather almost
+whatever whenever wherever whoever however anyway alright nope wait sorry uh um umm uhh er erm ah hmm
+list lists listed listing check checks checked find found view display provide mention name names
+existing current active recent
 consider considered considering count counts counted catch catches caught
 decide decides decided mean meant happen happened happens happening
 use uses using need needs needed want wants wanted know knows think thinks see seen look looks say said

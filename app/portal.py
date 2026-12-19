@@ -17,11 +17,13 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import mimetypes
 import os
 import re
 import secrets
 import time
+import uuid
 from collections import Counter
 from datetime import date
 from pathlib import Path
@@ -33,7 +35,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr
 
 from auth import Caller, ScopedReader, mask_contact
+from business_sla import compute_business_slas
 from contract import MAX_QUESTION_CHARS, AskRequest, User
+from local_tts import DEFAULT_VOICE, MAX_SPEECH_CHARS, LocalKokoroTts
 from portal_answers import portal_lookup
 from portal_store import (
     ALLOWED_ADDONS,
@@ -42,6 +46,9 @@ from portal_store import (
     DuplicateEmailError,
     PortalStore,
 )
+from telemetry import sanitize_log_text
+
+portal_log = logging.getLogger("lanesure.portal")
 
 mimetypes.add_type("text/javascript", ".mjs")
 
@@ -150,6 +157,12 @@ class PortalAskRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     question: StrictStr = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
     conversation_id: StrictStr | None = Field(default=None, max_length=128)
+
+
+class PortalTtsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: StrictStr = Field(..., min_length=1, max_length=MAX_SPEECH_CHARS)
+    voice: StrictStr = Field(default=DEFAULT_VOICE, min_length=2, max_length=32)
 
 
 # --- User lookup & safe projection -------------------------------------------------------------------------
@@ -1043,13 +1056,142 @@ def build_portal_router(get_service: Callable[[], Any], store: PortalStore) -> A
         profile = _load_session_user(request, svc, store)
         if profile["role"] not in ("claims_manager", "claims_executive"):
             raise HTTPException(status_code=403, detail="Reliability & SLO telemetry is restricted to Claims Desk staff.")
+        sla_bundle = compute_business_slas(svc, store, queue_limit=8)
+        if profile["role"] != "claims_manager":
+            sla_bundle = {"as_of": sla_bundle["as_of"], "slas": sla_bundle["slas"], "overdue_grievances": [], "overdue_claims": []}
         return {
             "as_of": svc.as_of.isoformat(),
             "service": "lanesure-claims-desk",
             "model_mode": svc.model_mode,
             "payout_gate_verified": bool(svc.payout_authority and not svc.payout_authority.problems),
+            "business_slas": sla_bundle,
             **svc.telemetry.snapshot(recent_limit=25),
         }
+
+    @router.get("/observability/traces")
+    def observability_traces(
+        request: Request,
+        limit: int = 100,
+        channel: str = "",
+        role: str = "",
+        outcome: str = "",
+        path: str = "",
+        planner: str = "",
+        q: str = "",
+    ) -> dict[str, Any]:
+        svc = get_service()
+        profile = _load_session_user(request, svc, store)
+        if profile["role"] not in ("claims_manager", "claims_executive"):
+            raise HTTPException(status_code=403, detail="Trace telemetry is restricted to Claims Desk staff.")
+        return {
+            "as_of": svc.as_of.isoformat(),
+            "otel_enabled": svc.telemetry.otel_enabled,
+            "persistence_enabled": svc.telemetry.persistence_enabled,
+            **svc.telemetry.query_traces(
+                limit=limit,
+                channel=channel or None,
+                role=role or None,
+                outcome=outcome or None,
+                path=path or None,
+                planner=planner or None,
+                search=q or None,
+            ),
+        }
+
+    @router.get("/observability/traces/{request_id}")
+    def observability_trace_detail(request_id: str, request: Request) -> dict[str, Any]:
+        svc = get_service()
+        profile = _load_session_user(request, svc, store)
+        if profile["role"] not in ("claims_manager", "claims_executive"):
+            raise HTTPException(status_code=403, detail="Trace inspection is restricted to Claims Desk staff.")
+        trace_obj = svc.telemetry.get_trace(request_id)
+        if trace_obj is None:
+            raise HTTPException(status_code=404, detail="Trace not found in the active telemetry window.")
+        correlated_logs = (
+            svc.telemetry.query_logs(limit=50, request_id=request_id)["logs"]
+            if profile["role"] == "claims_manager"
+            else []
+        )
+        return {"trace": trace_obj, "logs": correlated_logs}
+
+    @router.get("/observability/logs")
+    def observability_logs(
+        request: Request,
+        limit: int = 200,
+        level: str = "",
+        logger: str = "",
+        request_id: str = "",
+        q: str = "",
+    ) -> dict[str, Any]:
+        svc = get_service()
+        profile = _load_session_user(request, svc, store)
+        if profile["role"] != "claims_manager":
+            raise HTTPException(status_code=403, detail="Server operational logs are restricted to Claims Managers.")
+        return {
+            "as_of": svc.as_of.isoformat(),
+            "persistence_enabled": svc.telemetry.persistence_enabled,
+            **svc.telemetry.query_logs(
+                limit=limit,
+                level=level or None,
+                logger_name=logger or None,
+                request_id=request_id or None,
+                search=q or None,
+            ),
+        }
+
+    @router.get("/observability/slas")
+    def observability_slas(request: Request) -> dict[str, Any]:
+        svc = get_service()
+        profile = _load_session_user(request, svc, store)
+        if profile["role"] != "claims_manager":
+            raise HTTPException(status_code=403, detail="Detailed Business SLA queues are restricted to Claims Managers.")
+        return compute_business_slas(svc, store, queue_limit=25)
+
+    @router.get("/observability/export")
+    def observability_export(
+        request: Request,
+        kind: str = "traces",
+        level: str = "",
+        logger: str = "",
+        request_id: str = "",
+        channel: str = "",
+        role: str = "",
+        outcome: str = "",
+        path: str = "",
+        planner: str = "",
+        q: str = "",
+    ) -> Response:
+        svc = get_service()
+        profile = _load_session_user(request, svc, store)
+        if profile["role"] != "claims_manager":
+            raise HTTPException(status_code=403, detail="Observability export is restricted to Claims Managers.")
+        clean_kind = "logs" if kind.strip().lower() == "logs" else "traces"
+        if clean_kind == "logs":
+            payload = svc.telemetry.export_jsonl(
+                "logs",
+                level=level or None,
+                logger_name=logger or None,
+                request_id=request_id or None,
+                search=q or None,
+            )
+        else:
+            payload = svc.telemetry.export_jsonl(
+                "traces",
+                channel=channel or None,
+                role=role or None,
+                outcome=outcome or None,
+                path=path or None,
+                planner=planner or None,
+                search=q or None,
+            )
+        return Response(
+            content=payload,
+            media_type="application/x-ndjson",
+            headers={
+                "Content-Disposition": f'attachment; filename="lanesure-{clean_kind}.jsonl"',
+                "Cache-Control": "no-store",
+            },
+        )
 
     @router.post("/ask")
     def portal_ask(req: PortalAskRequest, request: Request) -> JSONResponse:
@@ -1080,23 +1222,145 @@ def build_portal_router(get_service: Callable[[], Any], store: PortalStore) -> A
             },
         })
 
+    local_tts = LocalKokoroTts.auto()
+
+    @router.get("/tts/status")
+    def portal_tts_status(request: Request) -> dict[str, Any]:
+        svc = get_service()
+        _load_session_user(request, svc, store)
+        return local_tts.status()
+
+    @router.post("/tts")
+    def portal_tts(req: PortalTtsRequest, request: Request) -> Response:
+        svc = get_service()
+        _load_session_user(request, svc, store)
+        if not local_tts.available:
+            raise HTTPException(status_code=503, detail="Local neural voice is not installed on this host.")
+        try:
+            wav = local_tts.synthesize(req.text, voice=req.voice)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return Response(content=wav, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
     return router
 
 
 def mount_portal(app: FastAPI, get_service: Callable[[], Any], *, portal_store: PortalStore | None = None) -> None:
     """Attach the LaneSure Portal UI and /api/portal/* routes without changing POST /ask."""
+    explicit_store = portal_store is not None or bool((os.environ.get("PORTAL_STATE_DB") or "").strip())
     store = portal_store if portal_store is not None else PortalStore.from_env()
+    persist_telemetry = explicit_store or ("PYTEST_CURRENT_TEST" not in os.environ)
+    telemetry_wired = False
+
+    def _wire_telemetry() -> None:
+        nonlocal telemetry_wired
+        if telemetry_wired:
+            return
+        try:
+            svc = get_service()
+        except Exception:
+            return
+        if svc is None or not hasattr(svc, "telemetry"):
+            return
+        if persist_telemetry:
+            svc.telemetry.attach_store(store)
+        svc.telemetry.install_log_handler()
+        telemetry_wired = True
+
+    _wire_telemetry()
     app.include_router(build_portal_router(get_service, store))
+
+    _LOGGED_API_MUTATIONS = frozenset({
+        "/api/portal/login",
+        "/api/portal/logout",
+        "/api/portal/register",
+        "/api/portal/vehicles",
+        "/api/portal/claims",
+    })
 
     @app.middleware("http")
     async def _portal_headers(request: Request, call_next):
-        response = await call_next(request)
-        if request.url.path == "/" or request.url.path.startswith(("/portal/", "/api/portal/")):
+        _wire_telemetry()
+        req_path = request.url.path
+        t0 = time.monotonic()
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            dur_ms = round((time.monotonic() - t0) * 1000, 2)
+            err_rid = uuid.uuid4().hex[:12]
+            if req_path in ("/ask", "/api/portal/ask"):
+                try:
+                    err_rid = get_service().telemetry.record_http_error(
+                        channel="portal" if req_path.startswith("/api/portal/") else "api",
+                        status_code=500,
+                        duration_ms=dur_ms,
+                        request_id=err_rid,
+                        reason=type(exc).__name__,
+                    )
+                except Exception:
+                    pass
+            portal_log.error(json.dumps({
+                "event": "unhandled_http_error",
+                "request_id": err_rid,
+                "method": request.method,
+                "path": sanitize_log_text(req_path, max_len=120),
+                "status_code": 500,
+                "duration_ms": dur_ms,
+                "error_type": type(exc).__name__,
+            }, sort_keys=True))
+            raise
+
+        dur_ms = round((time.monotonic() - t0) * 1000, 2)
+        is_obs_poll = req_path.startswith("/api/portal/observability") or req_path == "/api/portal/slo"
+        err_rid = ""
+        if response.status_code >= 500 and req_path in ("/ask", "/api/portal/ask"):
+            err_rid = uuid.uuid4().hex[:12]
+            try:
+                err_rid = get_service().telemetry.record_http_error(
+                    channel="portal" if req_path.startswith("/api/portal/") else "api",
+                    status_code=response.status_code,
+                    duration_ms=dur_ms,
+                    request_id=err_rid,
+                )
+            except Exception:
+                pass
+        if (req_path == "/ask" or req_path.startswith("/api/portal/")) and not is_obs_poll:
+            if response.status_code >= 500:
+                payload_err: dict[str, Any] = {
+                    "event": "http_response",
+                    "method": request.method,
+                    "path": sanitize_log_text(req_path, max_len=120),
+                    "status_code": response.status_code,
+                    "duration_ms": dur_ms,
+                }
+                if err_rid:
+                    payload_err["request_id"] = err_rid
+                portal_log.error(json.dumps(payload_err, sort_keys=True))
+            elif response.status_code >= 400:
+                portal_log.warning(json.dumps({
+                    "event": "http_response",
+                    "method": request.method,
+                    "path": sanitize_log_text(req_path, max_len=120),
+                    "status_code": response.status_code,
+                    "duration_ms": dur_ms,
+                }, sort_keys=True))
+            elif req_path in _LOGGED_API_MUTATIONS:
+                portal_log.info(json.dumps({
+                    "event": "http_request",
+                    "method": request.method,
+                    "path": req_path,
+                    "status_code": response.status_code,
+                    "duration_ms": dur_ms,
+                }, sort_keys=True))
+
+        if req_path == "/" or req_path.startswith(("/portal/", "/api/portal/")):
             for k, v in PORTAL_SECURITY_HEADERS.items():
                 response.headers.setdefault(k, v)
-            if request.url.path.startswith("/api/portal/"):
+            if req_path.startswith("/api/portal/"):
                 response.headers.setdefault("Cache-Control", "no-store")
-            elif request.url.path == "/" or request.url.path.endswith((".html", ".css", ".mjs", ".js")):
+            elif req_path == "/" or req_path.endswith((".html", ".css", ".mjs", ".js")):
                 response.headers["Cache-Control"] = "no-cache, must-revalidate"
         return response
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import os
 import secrets
 import sqlite3
@@ -145,6 +146,29 @@ class PortalStore:
                     created_at TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS idx_portal_claims_acct ON portal_claims(account_id);
+
+                CREATE TABLE IF NOT EXISTS portal_telemetry_traces (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    request_id TEXT NOT NULL,
+                    ts_utc TEXT NOT NULL,
+                    channel TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    outcome TEXT NOT NULL,
+                    execution_path TEXT NOT NULL,
+                    payload_json TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_portal_traces_req ON portal_telemetry_traces(request_id);
+
+                CREATE TABLE IF NOT EXISTS portal_telemetry_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ts_utc TEXT NOT NULL,
+                    level TEXT NOT NULL,
+                    logger TEXT NOT NULL,
+                    request_id TEXT NOT NULL,
+                    message TEXT NOT NULL,
+                    fields_json TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_portal_logs_req ON portal_telemetry_logs(request_id);
                 """
             )
             self._conn.commit()
@@ -482,3 +506,118 @@ class PortalStore:
                 (claim_no.strip().upper(),),
             ).fetchone()
         return dict(row) if row else None
+
+    # --- Bounded PII-Free Telemetry Persistence ------------------------------------------------------------
+
+    _TELEMETRY_MAX_ROWS = 5000
+    _TELEMETRY_KEEP_ROWS = 4000
+
+    def _prune_table_locked(self, table: str) -> None:
+        cnt_row = self._conn.execute(f"SELECT COUNT(*) AS n FROM {table}").fetchone()
+        if cnt_row and int(cnt_row["n"]) > self._TELEMETRY_MAX_ROWS:
+            self._conn.execute(
+                f"DELETE FROM {table} WHERE id NOT IN "
+                f"(SELECT id FROM {table} ORDER BY id DESC LIMIT ?)",
+                (self._TELEMETRY_KEEP_ROWS,),
+            )
+
+    def save_trace(self, obs_dict: dict[str, Any]) -> None:
+        payload = json.dumps(obs_dict, sort_keys=True)
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO portal_telemetry_traces (
+                    request_id, ts_utc, channel, role, outcome, execution_path, payload_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    str(obs_dict.get("request_id") or ""),
+                    str(obs_dict.get("ts_utc") or ""),
+                    str(obs_dict.get("channel") or "api"),
+                    str(obs_dict.get("role") or "unknown"),
+                    str(obs_dict.get("outcome") or "answered"),
+                    str(obs_dict.get("execution_path") or "deterministic"),
+                    payload,
+                ),
+            )
+            self._prune_table_locked("portal_telemetry_traces")
+            self._conn.commit()
+
+    def get_trace(self, request_id: str) -> dict[str, Any] | None:
+        target = request_id.strip()
+        if not target:
+            return None
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT payload_json FROM portal_telemetry_traces WHERE request_id = ? ORDER BY id DESC LIMIT 1",
+                (target,),
+            ).fetchone()
+        if row is None:
+            return None
+        try:
+            parsed = json.loads(row["payload_json"])
+            return parsed if isinstance(parsed, dict) else None
+        except Exception:
+            return None
+
+    def load_recent_traces(self, limit: int = 1000) -> list[dict[str, Any]]:
+        capped = max(1, min(int(limit or 1000), self._TELEMETRY_MAX_ROWS))
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT payload_json FROM portal_telemetry_traces ORDER BY id DESC LIMIT ?",
+                (capped,),
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in reversed(rows):
+            try:
+                parsed = json.loads(r["payload_json"])
+                if isinstance(parsed, dict):
+                    out.append(parsed)
+            except Exception:
+                continue
+        return out
+
+    def save_log(self, entry_dict: dict[str, Any]) -> None:
+        fields_json = json.dumps(entry_dict.get("fields") or {}, sort_keys=True)
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO portal_telemetry_logs (
+                    ts_utc, level, logger, request_id, message, fields_json
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    str(entry_dict.get("ts_utc") or ""),
+                    str(entry_dict.get("level") or "INFO"),
+                    str(entry_dict.get("logger") or "claimsdesk"),
+                    str(entry_dict.get("request_id") or ""),
+                    str(entry_dict.get("message") or ""),
+                    fields_json,
+                ),
+            )
+            self._prune_table_locked("portal_telemetry_logs")
+            self._conn.commit()
+
+    def load_recent_logs(self, limit: int = 1000) -> list[dict[str, Any]]:
+        capped = max(1, min(int(limit or 1000), self._TELEMETRY_MAX_ROWS))
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT ts_utc, level, logger, request_id, message, fields_json "
+                "FROM portal_telemetry_logs ORDER BY id DESC LIMIT ?",
+                (capped,),
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in reversed(rows):
+            try:
+                fields = json.loads(r["fields_json"]) if r["fields_json"] else {}
+            except Exception:
+                fields = {}
+            out.append({
+                "ts_utc": r["ts_utc"],
+                "level": r["level"],
+                "logger": r["logger"],
+                "request_id": r["request_id"],
+                "message": r["message"],
+                "fields": fields if isinstance(fields, dict) else {},
+            })
+        return out

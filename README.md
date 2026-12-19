@@ -45,9 +45,10 @@ every implementation of this assistant should follow:
 ## Run it on your laptop
 
 ```bash
-pip install -r app/requirements.txt
+uv sync --locked
 cp app/.env.example app/.env        # then paste your keys into app/.env
-python app/app.py                   # serves http://localhost:8000/ask
+uv run python app/ingest.py         # build/update the local Chroma indexes
+uv run python app/app.py            # serves http://localhost:8000/ask
 ```
 
 [Change these lines if your start command is different. The judges run exactly what is written here.]

@@ -1,20 +1,25 @@
 # Keys and local settings never go to GitHub
 .env
 **/.env
+app/.chroma/
+data/chroma_db/
 
 # Python
 __pycache__/
 *.pyc
 venv/
 .venv/
+.uv-cache/
 
 # Local clutter
 *.log
 .DS_Store
 answers.jsonl
-.local/
-portal_state.db*
+.pytest_cache/
 
-# Additional local secret variants
-.env.*
-!.env.example
+# Next.js frontend
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/.env*
+*.tsbuildinfo

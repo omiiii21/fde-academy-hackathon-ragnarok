@@ -1,8 +1,11 @@
 fastapi
 uvicorn
-pypdf[crypto]
-pillow
-openpyxl
+pypdf
 rank-bm25
 openai
-httpx
+chromadb
+python-docx
+openpyxl
+pymupdf
+python-dotenv
+Pillow

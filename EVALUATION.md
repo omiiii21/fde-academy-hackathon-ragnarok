@@ -16,7 +16,22 @@ The checked score is not a blind estimate of generalization. Voice is assessed s
 
 The index uses authority-ranked BM25 on approved excerpts after effective-date and role filters. Deterministic lookups handle exact claim and policy facts. Scans and reviewed transcript evidence are admitted only with validation; unreadable and locked sources stay unavailable. See [coverage matrix](docs/data/PAYOUT_COVERAGE.md) and [retrieval tests](tests/test_hybrid_rag.py).
 
-**Missing measurement:** Top-1 and top-5 exact-clause recall, by file type and before/after retrieval change, have not been measured in this report. End-answer scorer points cannot stand in for retrieval recall. To finish this check: freeze gold source/section labels for unseen questions, log the ranked eligible source locators, then report hits divided by eligible cases for text PDF, scans, images, audio, spreadsheets and Word. Report unavailable media separately rather than counting it as indexed.
+### Text-PDF exact-clause sample
+
+On code revision `6cc046f`, we hand-labelled 12 synthetic queries against their deciding source and clause. Both rankers used the same eligible corpus, customer role, explicit v5 wording and event-date scope (19 Dec 2026). The comparison uses per-clause exact matches; the denominator is 12, not all benchmark questions.
+
+| Ranker | Recall@1 | Recall@5 |
+|---|---:|---:|
+| Filtered Jaccard token overlap | 9/12 (75.0%) | 11/12 (91.7%) |
+| Current filtered and authority-ranked BM25 | 10/12 (83.3%) | 11/12 (91.7%) |
+
+A paraphrase about a pre-existing dent missed the deciding clause entirely; a paid-taxi question found its clause at rank 3. These were text-PDF examples only. Scan, image, audio, spreadsheet and Word retrieval recall remain unmeasured.
+
+Reproduce locally with `PYTHONPATH=app python eval/app/retrieval_recall.py data/documents`. This runs retrieval only, without calling a model.
+
+### Local reproduction
+
+A fresh local run on `c1da1c2`, with model calls disabled and the pinned bulletin copies from main, scored **97/110 checked points (40/44)**. The payable-evidence startup gate passed. The run did not reproduce the earlier team-reported 110/110; four media/record scenarios failed. Neither run is the organizer-required live scorecard.
 
 ## Regression tests
 

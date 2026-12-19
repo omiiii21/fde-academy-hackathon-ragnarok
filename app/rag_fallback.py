@@ -262,15 +262,16 @@ def _states_coverage(hit: RetrievedHit, profile: QueryProfile) -> bool:
 
 
 _EXTRACTIVE_MIN_COVERAGE = 0.7
+_GOVERNING_FAMILIES = frozenset({"policy_wording", "addon_wording"})
 _EXTRACTIVE_MAX_SPAN = 24
 
 
-def _select_extractive(
+def _eligible_hits(
     question: str, hits: list[RetrievedHit], profile: QueryProfile, rag_index: RagDocumentIndex
 ) -> list[RetrievedHit]:
-    """Pick the clause(s) to quote verbatim when no LLM is available, or [] to fail closed.
+    """The retrieved clauses that demonstrably answer the question, in rank order.
 
-    A clause is quoted only when:
+    Both the LLM and the extractive path only ever see these. A clause is eligible only when:
     1. words the trusted documents never use (an item they never mention) do not outweigh what the
        clause matched, measured by IDF;
     2. it carries at least 70% (by IDF) of the subject words the documents do use, including the most
@@ -278,7 +279,6 @@ def _select_extractive(
     3. its matched subject words sit within a 24-token window, not scattered across a long table;
     4. for a coverage question ("is X covered / paid?"), one of its sentences names the subject and
        states a cover decision (covered, paid, excluded, deducted ...), rather than merely mentioning it.
-    A second clause is added only if it independently meets the same bar.
     """
     if not hits:
         return []
@@ -310,10 +310,27 @@ def _select_extractive(
             return False
         return sum(idf[t] for t in got) / seen_mass >= _EXTRACTIVE_MIN_COVERAGE
 
+    kept = [h for h in hits if eligible(h)]
+    policy_q = coverage_q or bool(re.search(r"\bpolic(?:y|ies)\b", question, re.I))
+    literal = set(seen)
+
+    def order(h: RetrievedHit) -> tuple[bool, bool]:
+        # 1. Whether something is covered, or what the policy says, is decided by the policy or add-on
+        #    wording, not by the desk manual or a procedure table, so the governing clause leads.
+        # 2. A clause that uses the caller's own word leads one reached only through a synonym.
+        return (policy_q and h.chunk.family not in _GOVERNING_FAMILIES,
+                bool(literal) and not (literal & set(_tokenize(h.chunk.text))))
+
+    kept.sort(key=order)  # stable: rank order is kept within each group
+    return kept
+
+
+def _select_extractive(
+    question: str, hits: list[RetrievedHit], profile: QueryProfile, rag_index: RagDocumentIndex
+) -> list[RetrievedHit]:
+    """Pick up to two eligible clauses to quote verbatim, or [] to fail closed."""
     chosen: list[RetrievedHit] = []
-    for h in hits:
-        if not eligible(h):
-            continue
+    for h in _eligible_hits(question, hits, profile, rag_index):
         if chosen and (h.chunk.citation == chosen[0].chunk.citation or h.score < chosen[0].score * 0.72):
             continue
         chosen.append(h)
@@ -362,24 +379,51 @@ def answer_with_rag_fallback(
         return None
     hits = rag_index.retrieve(question, role, top_k=5, wording_version=wording_version, as_of=as_of)
     if not hits:
-        return None
+        return _unknown_item_result(question, rag_index)
     for hit in hits:
         ledger.selected.append(hit.chunk)
 
-    cfg_env = os.environ if env is None else env
-    llm_result, _err = _synthesize_with_free_llm(question, hits, cfg_env)
-    if llm_result is not None:
-        return llm_result
     profile = rag_index.profile(question)
-    chosen = _select_extractive(question, hits, profile, rag_index)
-    if chosen:
-        return _synthesize_extractive(chosen)
+    eligible = _eligible_hits(question, hits, profile, rag_index)
+    if eligible:
+        # The model only ever sees clauses that passed the same evidence gate as the extractive path,
+        # so a partial match ("tyres" for "pipeline tyres") can't come back as a confident answer.
+        cfg_env = os.environ if env is None else env
+        llm_result, _err = _synthesize_with_free_llm(question, eligible, cfg_env)
+        if llm_result is not None:
+            return llm_result
+        chosen = _select_extractive(question, hits, profile, rag_index)
+        if chosen:
+            return _synthesize_extractive(chosen)
     # Fail closed: related clauses exist, but none demonstrably answers the question.
     unseen = [t for t in profile.subject if not rag_index._term_seen(t, profile.expansions.get(t, frozenset()))]
     if unseen:
         return WorkerResult("not_found", _ITEM_NOT_IN_WORDING, "not_found", citations=[],
                             reason="coverage_item_not_in_wording")
     return WorkerResult("not_found", _NO_DECIDING_CLAUSE, "not_found", citations=[], reason="rag_no_deciding_clause")
+
+
+_POLICY_TOPIC = re.compile(
+    r"\b(?:cover\w*|polic(?:y|ies)|damage[sd]?|claim\w*|insur\w*|pay\w*|excluded|exclusions?|include[sd]?)\b",
+    re.I,
+)
+
+
+def _unknown_item_result(question: str, rag_index: RagDocumentIndex) -> WorkerResult | None:
+    """Nothing was retrieved. If the caller asked about cover for something the documents never
+    mention at all ("policy on seed damages"), say so plainly instead of showing the generic menu.
+    Questions without a subject, or whose only unknown word looks like a typo, still get None so the
+    normal clarification runs."""
+    if not _POLICY_TOPIC.search(question or ""):
+        return None
+    profile = rag_index.profile(question)
+    if not profile.subject:
+        return None
+    for t in profile.subject:
+        if rag_index._term_seen(t, profile.expansions.get(t, frozenset())) or rag_index.looks_like_typo(t):
+            return None
+    return WorkerResult("not_found", _ITEM_NOT_IN_WORDING, "not_found", citations=[],
+                        reason="coverage_item_not_in_wording")
 
 
 _GENERIC_COVERAGE_TERMS: frozenset[str] = frozenset({

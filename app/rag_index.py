@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Any
+import difflib
 import math
 import xml.etree.ElementTree as ET
 
@@ -167,6 +168,7 @@ basically generally usually normally currently kindly please pls plz thanks than
 # A term present in more than this share of chunks is treated as boilerplate for this corpus.
 _GENERIC_DF_SHARE = 0.12
 _MIN_SUBJECT_COVERAGE = 0.5
+_SYNONYM_ONLY_FACTOR = 0.65  # match only via synonyms while the literal word exists elsewhere
 
 _AUTHORITY_BOOST: dict[str, float] = {
     "wording": 1.15,
@@ -701,6 +703,12 @@ class RagDocumentIndex:
     def _term_seen(self, term: str, expansions: frozenset[str]) -> bool:
         return self._df.get(term, 0) > 0 or any(self._df.get(e, 0) > 0 for e in expansions)
 
+    def looks_like_typo(self, term: str) -> bool:
+        """True when an unseen term is one small edit away from a word the documents use."""
+        if len(term) < 5:  # short words ("seed", "pipe") are too close to real words to call typos
+            return False
+        return bool(difflib.get_close_matches(term, self._df.keys(), n=1, cutoff=0.88))
+
     def _term_idf(self, term: str, expansions: frozenset[str]) -> float:
         """IDF of a subject term, using its rarest synonym present in the corpus when it is absent itself."""
         if self._df.get(term, 0) > 0:
@@ -833,6 +841,12 @@ class RagDocumentIndex:
                 score *= 0.92  # customers: the governing wording outranks the desk manual on equal evidence
             if chunk.family == "policy_wording" and not wording_version:
                 score *= _VERSION_BOOST.get(chunk.version or "", 1.0)
+            # A clause that uses the caller's own word beats one reached only through a synonym, when
+            # the documents do use that word ("flood" in C1 outranks "water" in an engine exclusion).
+            if matched_subject and all(
+                t not in toks and self._df.get(t, 0) > 0 for t in matched_subject
+            ):
+                score *= _SYNONYM_ONLY_FACTOR
             lead = self._chunk_leads[idx]
             if matched_subject and any(t in lead for t in matched_subject):
                 score *= 1.18

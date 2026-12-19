@@ -149,7 +149,6 @@ aside.notes{display:none}
 .nd.store{border-color:var(--emerald-line);background:var(--emerald-bg)}
 .nd.store.lit{border-color:var(--emerald);background:#0f2f25}
 .nd.store .ex{color:var(--emerald)}
-.nd.store:before{content:"";position:absolute;left:10px;right:10px;top:4px;height:3px;border-top:1px solid #2b7a60;border-radius:50%}
 .nd.opt{border-style:dashed;background:transparent;border-color:#5d6784}
 .nd.opt .ex{color:var(--ink3)}
 .nd.opt.lit{background:transparent;border-color:var(--ink3);box-shadow:none}
@@ -161,16 +160,6 @@ aside.notes{display:none}
 .grp{position:relative;z-index:0;border-radius:16px;pointer-events:none}
 .grp span{position:absolute;bottom:.5rem;left:.8rem;font-size:.78rem;font-weight:700}
 
-/* 3 · route */
-.route{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,.72fr) repeat(3,minmax(0,1fr));grid-template-areas:"q g p z h w a" "l l l . s b m";column-gap:clamp(1rem,2.1vw,2rem);row-gap:clamp(2.4rem,9vh,5rem);align-items:stretch;margin-top:clamp(.4rem,3vh,2rem)}
-.route .nd{padding:clamp(.7rem,1vw,.95rem)}
-.route .nd b{font-size:clamp(.92rem,1.3vw,1.12rem)}
-.route .nd .d{font-size:clamp(.78rem,1vw,.88rem)}
-.route .nd .ex{font-size:clamp(.78rem,.95vw,.86rem)}
-.route .leg{grid-area:l;align-self:center;font-size:.8rem;color:var(--ink3);display:flex;flex-direction:column;gap:.35rem}
-.leg i{display:inline-block;width:26px;height:0;border-top:2px solid var(--wire);vertical-align:middle;margin-right:.5rem}
-.leg i.o{border-top:2px dashed #5d6784}
-.route-ctl{display:flex;gap:.6rem;align-items:center;margin-top:clamp(1.2rem,4vh,2.2rem)}
 
 /* 4 · chat */
 .chatwrap{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.25fr);gap:clamp(1.4rem,4vw,3.6rem);align-items:start}
@@ -237,7 +226,6 @@ aside.notes{display:none}
   .kp-b,.kp:not([data-open]) .kp-b{grid-template-rows:1fr}
 }
 @media (max-width:1060px){
-  .route{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:"q g" "p z" "h h" "w s" "w b" "a m" "l l";row-gap:1.6rem;column-gap:1.4rem}
   .pair{grid-template-columns:1fr;gap:2.4rem}
 }
 @media (max-width:820px){
@@ -255,7 +243,6 @@ aside.notes{display:none}
   .brand{display:none}
 }
 @media (max-width:600px){
-  .route{grid-template-areas:"q q" "g g" "p p" "z z" "h h" "w s" "w b" "a m" "l l";row-gap:1.25rem;column-gap:1rem}
   .vtime{display:none}
   body.on1 .prog{display:none}
   .notesbtn{padding:0 .55rem}
@@ -290,6 +277,7 @@ aside.notes{display:none}
 .cl-near{bottom:-4%;height:32%;--k:1.15;--dur:270s;--lag:-40s}
 @keyframes drift{to{transform:translate3d(-1600px,0,0)}}
 .on1 .cl i{animation-play-state:paused}
+body:is([data-slide=s3],[data-slide=s5]) .cl.ready{opacity:.5}
 
 /* layout + hierarchy */
 section:not(#s1){display:flex;flex-direction:column;justify-content:safe center;padding-top:clamp(1.4rem,5vw,4rem)}
@@ -297,7 +285,8 @@ section[hidden]{display:none!important}
 .wrap{width:min(100%,1260px);position:relative}
 .hrow{align-items:flex-end;margin-bottom:clamp(1.2rem,3.8vh,2.4rem)}
 h2{font-weight:610;font-size:clamp(2.25rem,5.35vw,5.3rem);line-height:.98;letter-spacing:-.038em;word-spacing:.02em;color:#10283f;text-shadow:0 1px 0 #ffffff59}
-h2 .soft{display:inline-block;font:italic 400 1em/.99 Georgia,"Times New Roman",serif;letter-spacing:-.02em;color:#21497a}
+h2 .soft{display:inline-block;margin-left:.1em;font:italic 400 1em/.99 Georgia,"Times New Roman",serif;letter-spacing:-.02em;color:#21497a}
+#s4 h2 .soft{margin-left:0}
 .fic{color:var(--sky-ink);border:0;border-bottom:1px dashed #50698a;border-radius:0;padding:.3rem 0}
 .fic b{color:#10283f}
 
@@ -309,9 +298,12 @@ h2 .soft{display:inline-block;font:italic 400 1em/.99 Georgia,"Times New Roman",
 body.on1 .ib:hover{background:#ffffff25}
 
 /* 2 · evidence: lanes are tinted regions, panels are lifted objects */
-.lane{border-radius:16px;padding-top:2.45rem}
-.lane.run{background:linear-gradient(180deg,#f3f8fde0,#e3edf8cc);border:1px solid #9fb8d1}
-.lane.eval{background:linear-gradient(180deg,#fff9edea,#f9eed6d6);border:1.5px dashed #a98343}
+.know{gap:clamp(1.4rem,3.2vw,2.8rem)}
+.lane{border-radius:0;padding:2.35rem 0 0}
+.lane.run{background:none;border:0;border-top:1px solid #6585a4}
+.lane.eval{background:none;border:0;border-top:1.5px dashed #a98343}
+.lane-l{top:.8rem;left:0;font-size:.8rem}
+.eval .kp{background:#fffbf3}
 .kp,.eval .kp{background:#fff;border:1px solid transparent;border-radius:12px;box-shadow:var(--lift)}
 .kp[data-open]{border-color:#456f9b;box-shadow:var(--lift-hi)}
 .eval .kp[data-open]{border-color:#a98343}
@@ -340,7 +332,6 @@ body.on1 .ib:hover{background:#ffffff25}
 .nd.lit{background:#e4eefe;box-shadow:0 14px 28px -16px #1a3a5c8c}
 .nd.opt.lit{box-shadow:none}
 .wires path.opt{stroke:#547499}
-.leg{color:var(--sky-ink)}
 .dhead{color:#153b62}
 .dhead span{color:var(--sky-ink)}
 .dhead span.warn{color:var(--amber-ink);font-weight:600}
@@ -349,15 +340,79 @@ body.on1 .ib:hover{background:#ffffff25}
 .scale .grp{background:linear-gradient(180deg,#eaf6f0e6,#ddefe6d4);border-color:#72a995}
 .foot5{color:var(--sky-ink)}
 .foot5 b{color:var(--ink)}
-.cloud-slo{margin-top:1.1rem;padding:.72rem 0;border-block:1px solid #7f9bb8;display:flex;gap:.45rem 1.1rem;align-items:baseline;flex-wrap:wrap;color:var(--sky-ink);font-size:.86rem}
-.cloud-slo b{font:650 .7rem var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--ink2)}
-.cloud-slo strong{font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
-.cloud-slo i{width:1px;align-self:stretch;background:#9fb4c9;margin:0 .45rem}
+.cloud-slo{margin:clamp(.9rem,2.4vh,1.4rem) 0 0;padding-top:.75rem;border-top:1px solid #8fa9c399;display:flex;gap:.35rem 2.2rem;flex-wrap:wrap;color:var(--ink2);font-size:.86rem;line-height:1.4}
+.cloud-slo b{font-weight:650;color:var(--ink);margin-right:.35rem}
+
+/* 3 · architecture: an annotated route in three stages. Stations, not boxes; each stage cascades only when the one above can't resolve. */
+section.dg h2{font-size:clamp(2.1rem,min(3.9vw,7vh),3.75rem)}
+.arch{--mode:h;--gl:2.75rem;position:relative;display:grid;grid-template-columns:minmax(8.6rem,10.5rem) repeat(5,minmax(0,1fr)) minmax(0,1.1fr);grid-template-rows:auto clamp(2.3rem,6.4vh,3.5rem) auto clamp(2.3rem,6.4vh,3.5rem) auto;grid-template-areas:"s1 q g p h w o1" ". . . . j1 . ." "s2 a2 a2 a2 f r x" ". . . . . j2 ." "s3 a3 a3 a3 a3 m o3";column-gap:clamp(.85rem,1.5vw,1.5rem);margin-top:clamp(.2rem,1.2vh,.8rem)}
+.arch>svg.wires{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;overflow:visible;z-index:1}
+.wires path.brk{stroke-width:1.2}
+.stg{align-self:start;display:flex;flex-direction:column;gap:.12rem;min-width:0;transition:opacity .45s ease}
+.stg-n{font:italic 400 clamp(2.5rem,3.7vw,3.5rem)/.82 Georgia,"Times New Roman",serif;color:#21497a;margin:-.15rem 0 .5rem}
+.stg b{font-size:clamp(.92rem,1.1vw,1.02rem);font-weight:650;letter-spacing:-.01em;color:var(--ink)}
+.stg>span:last-child{font-size:clamp(.78rem,.92vw,.86rem);line-height:1.3;color:var(--ink2)}
+.stg.opt .stg-n{color:#4a6a8c}
+.st{position:relative;z-index:2;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:.14rem;transition:opacity .45s ease}
+.gl{width:var(--gl);height:var(--gl);flex:none;border-radius:50%;display:grid;place-items:center;margin-bottom:.6rem;background:#f8fbfe;border:1px solid #8fa9c3;color:#1f4469;transition:background .35s,border-color .35s,color .35s}
+.gl svg{width:54%;height:54%;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.st b{font-size:clamp(.9rem,1.08vw,1.02rem);font-weight:650;letter-spacing:-.01em;line-height:1.2;color:var(--ink)}
+.st .d{font-size:clamp(.78rem,.9vw,.86rem);line-height:1.35;color:var(--ink2);text-wrap:pretty}
+.st .ex{font:600 clamp(.74rem,.85vw,.8rem)/1.3 var(--mono);min-height:1.3em;margin-top:.28rem;color:var(--violet);overflow-wrap:anywhere;opacity:0;transform:translateY(3px);transition:opacity .35s,transform .45s var(--ease)}
+.st.lit .gl{background:#e4eefe;border-color:var(--violet);color:var(--violet)}
+.st.lit .ex{opacity:1;transform:none}
+.st.io .gl{background:#e6effa;border-color:#7f9bb8}
+.st.guard .gl{border-color:#be8493;color:#8b4354}
+.st.guard.lit .gl{background:#f8e7ec;border-color:#8b4354;color:#8b4354}
+.st.guard .ex{color:#8b4354}
+.st.out .gl{background:#eef8f3;border-color:#72a995;color:#126452}
+.st.out.lit .gl{background:#126452;border-color:#126452;color:#fff}
+.st.out .ex{color:#126452}
+.st.stop .gl{background:#fbf4e4;border-color:#a98343;color:#785013}
+.st.opt .gl{border-style:dashed;border-color:#547499}
+.jl{align-self:center;margin:0;padding-left:calc(var(--gl) / 2 + .8rem);font:italic 400 clamp(.9rem,1.05vw,1.02rem)/1.25 Georgia,"Times New Roman",serif;color:#21497a;white-space:nowrap;transition:opacity .45s ease}
+.ann{align-self:start;margin:.15rem 0 0;max-width:44ch;font-size:clamp(.8rem,.95vw,.9rem);line-height:1.45;color:var(--ink2);text-wrap:pretty;transition:opacity .45s ease}
+.ann b{font-weight:650;color:var(--ink)}
+.arch.tracing .st:not(.lit){opacity:.4}
+.arch.tracing .stg:not(.on){opacity:.42}
+.arch.tracing .jl,.arch.tracing .ann{opacity:.5}
+.arch.tracing[data-trace=open] .jl,.arch.tracing[data-trace=open] .ann{opacity:1}
+.arch.tracing .wires path:not(.lit){opacity:.38}
+.wires path{transition:stroke .35s,opacity .45s ease}
+.route-ctl{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin-top:clamp(1.1rem,3vh,1.8rem)}
+.tbtn[aria-pressed=true]{border-color:var(--violet);background:#e8f0fe}
+.trace-note{flex:1 1 20rem;margin:0 0 0 .6rem;font:italic 400 clamp(.92rem,1.05vw,1.02rem)/1.35 Georgia,"Times New Roman",serif;color:#21497a;min-height:1.35em}
+@media(max-height:820px) and (min-width:1061px){
+  section#s3{padding-top:clamp(1.2rem,4vh,2rem)}
+  section.dg h2{font-size:clamp(2rem,min(3.5vw,6.6vh),3.3rem)}
+  .arch{--gl:2.35rem;grid-template-rows:auto 1.75rem auto 1.75rem auto}
+  .gl{margin-bottom:.4rem}
+  .st .ex{margin-top:.15rem}
+  .stg-n{font-size:clamp(2.1rem,3vw,2.8rem);margin-bottom:.3rem}
+  section.dg .hrow{margin-bottom:clamp(.7rem,2vh,1.2rem)}
+  .route-ctl{margin-top:.9rem}
+  .cloud-slo{margin-top:.7rem;padding-top:.55rem}
+}
+@media(max-width:1060px){
+  .arch{--mode:v;--gl:2.5rem;max-width:40rem;grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"s1" "q" "g" "p" "h" "w" "o1" "j1" "s2" "a2" "f" "r" "x" "j2" "s3" "a3" "m" "o3";row-gap:1.05rem;padding-left:1.2rem;margin-top:0}
+  .st{display:grid;grid-template-columns:var(--gl) minmax(0,1fr);column-gap:.9rem;align-items:start}
+  .st .gl{grid-row:1/span 3;margin:0}
+  .st b,.st .d,.st .ex{grid-column:2}
+  .st b{padding-top:.25rem}
+  .st .ex{margin-top:.1rem}
+  .stg{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:.15rem .65rem;margin-top:.9rem;padding-top:.85rem;border-top:1px solid #8fa9c366}
+  .stg[data-s="1"]{margin-top:0;padding-top:0;border-top:0}
+  .stg-n{margin:0;font-size:2.3rem;line-height:.9}
+  .jl,.ann{padding-left:calc(var(--gl) + .9rem);max-width:none;white-space:normal}
+  .trace-note{flex-basis:100%;margin:.3rem 0 0}
+}
 
 /* 4 · chat: the one hero object, lifted off the cloud deck */
-.chat-side .seg button{border-radius:10px;border-color:#7f9bb8;color:var(--ink);transition:border-color .25s,background .25s,box-shadow .3s var(--ease)}
-.seg button:hover{border-color:var(--violet)}
-.seg button[aria-selected=true]{background:#fff;border-color:#3f5f7e;box-shadow:var(--lift)}
+.chat-side .seg{gap:0}
+.chat-side .seg button{border:0;border-top:1px solid #8fa9c3;border-radius:0;background:none;padding:.9rem .1rem;color:var(--ink2);transition:color .25s,box-shadow .3s var(--ease)}
+.chat-side .seg button:last-child{border-bottom:1px solid #8fa9c3}
+.chat-side .seg button:hover{color:var(--ink)}
+.chat-side .seg button[aria-selected=true]{background:none;color:var(--ink);box-shadow:inset 0 2px 0 #132a42}
 .side-note{color:var(--sky-ink)}
 .chat{background:#fbfdff;border:1px solid #9fb8d1;border-radius:18px;box-shadow:0 2px 4px #1a3a5c12,0 36px 72px -36px #1a3a5c8c}
 .chat-top,.composer{background:#f1f6fc;border-color:#c6d5e4}
@@ -387,7 +442,7 @@ body.on1 .bar .prog button[aria-current=true] i{background:#fff}
 
 /* motion: content condenses out of the mist while the cloud deck parallaxes */
 section.entering .hrow,section.entering .chat-side .heading{animation:mist-in .62s var(--ease) both}
-section.entering :is(.know,.route,.chat,.pair){animation:mist-in .86s var(--ease) .07s both}
+section.entering :is(.know,.arch,.chat,.pair){animation:mist-in .86s var(--ease) .07s both}
 @keyframes mist-in{from{opacity:.3;filter:blur(7px);transform:translateY(12px)}to{opacity:1;filter:blur(0);transform:none}}
 
 @media(max-width:820px){
@@ -396,20 +451,20 @@ section.entering :is(.know,.route,.chat,.pair){animation:mist-in .86s var(--ease
   h2{font-size:clamp(2.4rem,8vw,4rem)}
   .kp:not([data-open]) .kp-stage::before{display:none}
   .side-note{display:block;margin:.7rem 0 0}
-  .cloud-slo{gap:.4rem .8rem}
-  .cloud-slo i{flex-basis:100%;height:0;margin:0}
+  .chat-side .seg button:last-child{border-bottom:0}
   .cl-far{bottom:38%}.cl-mid{bottom:12%;height:30%}.cl-near{height:26%}
 }
 @media(max-height:760px) and (min-width:821px){section:not(#s1){justify-content:flex-start}h2{font-size:clamp(2.35rem,4.35vw,4.2rem)}}
-@media(prefers-reduced-motion:reduce){.sky,.cl,.cl i{transition:none!important;animation:none!important}section.entering :is(.hrow,.heading,.know,.route,.chat,.pair){animation:none!important}}
+@media(prefers-reduced-motion:reduce){.sky,.cl,.cl i{transition:none!important;animation:none!important}section.entering :is(.hrow,.heading,.know,.arch,.chat,.pair){animation:none!important}}
 @media print{.sky{display:none}section[hidden]{display:block!important;position:relative}}
 
 .arya-grid{display:grid;grid-template-columns:1.06fr .94fr;align-items:center;gap:clamp(1.4rem,5vw,5rem)}
 #arya-title{font-size:clamp(4.1rem,10vw,9.6rem);line-height:.92;letter-spacing:-.075em}
 #arya-title em{font-family:Georgia,serif;font-weight:400;color:#244f7b}
 .arya-line{max-width:23ch;font-size:clamp(1.3rem,2.6vw,2.45rem);line-height:1.2;margin:1.45rem 0;color:#244561;letter-spacing:-.035em;text-wrap:balance}
-.arya-modes{list-style:none;margin:1.45rem 0 0;padding:.7rem 0 0;border-top:1px solid #42688c77;display:flex;gap:.45rem 1.4rem;flex-wrap:wrap;color:#234462;font:600 clamp(.66rem,1.05vw,.82rem)/1.6 var(--mono)}
-.arya-modes li:not(:first-child)::before{content:'·';margin-right:.5rem}
+.arya-modes{list-style:none;margin:1.45rem 0 0;padding:.85rem 0 0;border-top:1px solid #42688c77;display:flex;gap:.55rem 1.6rem;flex-wrap:wrap;color:#234462;font:600 clamp(.84rem,1.1vw,.96rem)/1.4 var(--sans)}
+.arya-modes li{display:inline-flex;align-items:center;gap:.45rem}
+.arya-modes svg{width:1.25em;height:1.25em;flex:none;fill:none;stroke:#2d5a8c;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .arya-mark{position:relative;display:grid;place-items:center;isolation:isolate;aspect-ratio:1;max-width:455px;width:100%;margin:auto;background:radial-gradient(circle,#f9fcff 0%,#dbeeff80 33%,#e7f1fd00 70%)}
 .arya-mark svg{position:absolute;inset:0;width:100%;height:100%;stroke:#527aa4;opacity:.64}
 .arya-point{fill:#2d68ad;stroke:none}
@@ -441,7 +496,7 @@ section.entering .arya-mark img{animation:aryaring .85s var(--ease) .07s both}
       <p class="chapter">LaneSure Claims Desk</p>
       <h2 id="arya-title">Meet <em>Arya.</em></h2>
       <p class="arya-line">Ask about your claim. Get an answer you can verify.</p>
-      <ul class="arya-modes" aria-label="What Arya does"><li>Voice or chat</li><li>Policy citations</li><li>Role-aware answers</li></ul>
+      <ul class="arya-modes" aria-label="What Arya does"><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 5.5h15A1.5 1.5 0 0 1 21 7v8.5a1.5 1.5 0 0 1-1.5 1.5H11l-4.5 3.5V17h-2A1.5 1.5 0 0 1 3 15.5V7a1.5 1.5 0 0 1 1.5-1.5zM7.5 10h9M7.5 13h5.5"/></svg>Voice or chat</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 3.5h-6A1.5 1.5 0 0 0 6 5v14a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 18 19V8zM13.5 3.5V8H18M9.2 14l2 2 3.6-4"/></svg>Policy citations</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l7 2.8v5.6c0 4.3-2.9 7.6-7 9.2-4.1-1.6-7-4.9-7-9.2V6zM9.2 12.2l2 2 3.8-4"/></svg>Role-aware answers</li></ul>
     </div>
     <div class="arya-mark" aria-hidden="true">
       <svg viewBox="0 0 450 450" fill="none"><circle cx="225" cy="225" r="157"/><circle cx="225" cy="225" r="188" stroke-dasharray="1 8"/><path d="M225 21v55m0 298v55M21 225h55m298 0h55"/><circle class="arya-point" cx="225" cy="68" r="4"/><circle class="arya-point" cx="382" cy="225" r="4"/></svg>
@@ -511,32 +566,50 @@ section.entering .arya-mark img{animation:aryaring .85s var(--ease) .07s both}
   </aside>
 </section>
 
-<!-- 3 · Architecture -->
-<section id="s3" data-title="Architecture" hidden>
+<!-- 3 · Architecture: three stages, cascading only when a stage can't resolve -->
+<section id="s3" class="dg" data-title="Architecture" hidden>
  <div class="wrap">
-  <div class="hrow"><div class="heading"><h2>Route first. <span class="soft">Compute, don’t guess.</span></h2></div></div>
-  <div class="dia route" id="route" data-wires="q>g;g>p;p>z;z>h;h>w;w>s;w>b;w>a;b~m;m~a">
+  <div class="hrow"><div class="heading"><h2>Compute first. <span class="soft">Search only when needed.</span></h2></div></div>
+  <div class="arch" id="route" role="group" aria-label="Request path in three stages">
     <svg class="wires" aria-hidden="true"></svg>
-    <div class="nd io" data-n="q" style="grid-area:q"><b>Question + role</b><span class="d">customer, executive or manager</span><span class="ex">customer</span></div>
-    <div class="nd guard" data-n="g" style="grid-area:g"><b>Access guard</b><span class="d">verifies caller and role</span><span class="ex">verified</span></div>
-    <div class="nd" data-n="p" style="grid-area:p"><b>Planner</b><span class="d">picks one intent</span><span class="ex">intent: payout</span></div>
-    <div class="nd guard" data-n="z" style="grid-area:z"><b>Scope check</b><span class="d">may this caller see it?</span><span class="ex">own claim</span></div>
-    <div class="nd" data-n="h" style="grid-area:h"><b>Versioned handbook</b><span class="d">routing + allowed tools</span><span class="ex">payout_rates v2.1.0</span></div>
-    <div class="nd" data-n="w" style="grid-area:w"><b>Deterministic workers</b><span class="d">tool calls; the math is code</span><span class="ex">C4A rule → ₹6,800</span></div>
-    <div class="nd io out" data-n="a" style="grid-area:a"><b>Answer + source</b><span class="d">citation must match what was read</span><span class="ex">₹6,800 · v4 C4A</span></div>
-    <div class="nd store" data-n="s" style="grid-area:s"><b>Claims SQLite</b><span class="d">read-only, scoped reads</span><span class="ex">assessed lines</span></div>
-    <div class="nd store" data-n="b" style="grid-area:b"><b>Policy BM25</b><span class="d">approved documents only</span><span class="ex">v4 · clause C4A</span></div>
-    <div class="nd opt" data-n="m" style="grid-area:m"><b>Optional model</b><span class="d">summarises approved excerpts only</span><span class="ex">not used here</span></div>
-    <div class="leg"><span><i></i>Every request</span><span><i class="o"></i>Fallback when no handbook answers</span></div>
+
+    <div class="stg" data-s="1" style="grid-area:s1"><span class="stg-n" aria-hidden="true">1</span><b>Planner–worker</b><span>Every request</span></div>
+    <div class="st io" data-s="1" style="grid-area:q"><span class="gl" data-n="q"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 5.5h15A1.5 1.5 0 0 1 21 7v8.5a1.5 1.5 0 0 1-1.5 1.5H11l-4.5 3.5V17h-2A1.5 1.5 0 0 1 3 15.5V7a1.5 1.5 0 0 1 1.5-1.5zM7.5 10h9M7.5 13h5.5"/></svg></span><b>Question + role</b><span class="d">customer, claims executive or manager</span><span class="ex">customer</span></div>
+    <div class="st guard" data-s="1" style="grid-area:g"><span class="gl" data-n="g"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l7 2.8v5.6c0 4.3-2.9 7.6-7 9.2-4.1-1.6-7-4.9-7-9.2V6zM9.2 12.2l2 2 3.8-4"/></svg></span><b>Caller check</b><span class="d">verifies caller and role; unknown callers refused</span><span class="ex">verified</span></div>
+    <div class="st" data-s="1" style="grid-area:p"><span class="gl" data-n="p"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12H9M9 12c3.2 0 3.6-5.5 7.4-5.5M9 12c3.2 0 3.6 5.5 7.4 5.5"/><circle cx="18.4" cy="6.5" r="1.7"/><circle cx="18.4" cy="17.5" r="1.7"/></svg></span><b>Planner</b><span class="d">selects intent, then scope is checked before any read</span><span class="ex">payout · own claim</span></div>
+    <div class="st" data-s="1" style="grid-area:h"><span class="gl" data-n="h"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 18.5V5A1.5 1.5 0 0 1 7 3.5h11.5v13.5H7a1.5 1.5 0 0 0 0 3h11.5M9 7.5h6M9 10.5h3.5"/></svg></span><b>Versioned handbook</b><span class="d">defines the tools for that intent</span><span class="ex">payout_rates@2.1.0</span></div>
+    <div class="st" data-s="1" style="grid-area:w"><span class="gl" data-n="w"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="M10 3.5V7M14 3.5V7M10 17v3.5M14 17v3.5M3.5 10H7M3.5 14H7M17 10h3.5M17 14h3.5M10 12h4"/></svg></span><b>Deterministic worker</b><span class="d">uses authorised claims and approved policy evidence</span><span class="ex">C4A rule → ₹6,800</span></div>
+    <div class="st out" data-s="1" style="grid-area:o1"><span class="gl" data-n="o1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 3.5h-6A1.5 1.5 0 0 0 6 5v14a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 18 19V8zM13.5 3.5V8H18M9.2 14l2 2 3.6-4"/></svg></span><b>Cited response</b><span class="d">resolved cases; citation must match what was read</span><span class="ex">₹6,800 · v4 C4A</span></div>
+
+    <p class="jl" style="grid-area:j1">unresolved, eligible question</p>
+
+    <div class="stg" data-s="2" style="grid-area:s2"><span class="stg-n" aria-hidden="true">2</span><b>Policy RAG</b><span>Search, not a second LLM</span></div>
+    <p class="ann" style="grid-area:a2"><b>Only an unresolved, eligible policy question falls through:</b> an authorised open question no handbook covers, or a general cover question the coverage handbook can’t pin to a clause. Refusals and other clarifications go straight back.</p>
+    <div class="st" data-s="2" style="grid-area:f"><span class="gl" data-n="f"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16l-6.2 7.2v5.6l-3.6 1.9v-7.5z"/></svg></span><b>Role &amp; date filter</b><span class="d">approved passages in force for this caller</span><span class="ex"></span></div>
+    <div class="st" data-s="2" style="grid-area:r"><span class="gl" data-n="r"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.8"/><path d="M14.8 14.8l5.2 5.2M8 9h5M8 12h3.5"/></svg></span><b>BM25 retrieval</b><span class="d">ranks approved passages, up to five</span><span class="ex"></span></div>
+    <div class="st stop" data-s="2" style="grid-area:x"><span class="gl" data-n="x"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 3.5h-6A1.5 1.5 0 0 0 6 5v14a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 18 19V8zM13.5 3.5V8H18M10 11.2a2 2 0 1 1 2.8 1.8c-.5.2-.8.7-.8 1.2v.5M12 17.2v.1"/></svg></span><b>Couldn’t verify</b><span class="d">no supported passage, so no model answer</span><span class="ex"></span></div>
+
+    <p class="jl" style="grid-area:j2">supported passages</p>
+
+    <div class="stg opt" data-s="3" style="grid-area:s3"><span class="stg-n" aria-hidden="true">3</span><b>Answer model</b><span>Optional fallback</span></div>
+    <p class="ann" style="grid-area:a3"><b>The model only summarises.</b> It sees just the passages BM25 retrieved and must cite them; the citations are checked again. If it’s off or unavailable, Arya quotes the cited excerpt or says it couldn’t verify.</p>
+    <div class="st opt" data-s="3" style="grid-area:m"><span class="gl" data-n="m"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h9M4 10h9M4 13.5h9M4 17h6M15.5 6.5c1.3 0 1.8.6 1.8 1.8v1.6c0 1 .5 1.6 1.7 1.6-1.2 0-1.7.6-1.7 1.6v1.6c0 1.2-.5 1.8-1.8 1.8"/></svg></span><b>Answer model</b><span class="d">summarises the retrieved passages only</span><span class="ex"></span></div>
+    <div class="st out" data-s="3" style="grid-area:o3"><span class="gl" data-n="o3"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 3.5h-6A1.5 1.5 0 0 0 6 5v14a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 18 19V8zM13.5 3.5V8H18M9.2 14l2 2 3.6-4"/></svg></span><b>Cited response</b><span class="d">a cited summary, or cited excerpts if the model is off</span><span class="ex"></span></div>
   </div>
-  <div class="route-ctl"><button class="tbtn" id="trace" type="button">Trace CL-DEMO-07</button></div><div class="cloud-slo" aria-label="Reliability targets"><b>Request tracing</b><span>request ID ties routing to outcome</span><i aria-hidden="true"></i><b>Targets</b><strong>p95 ≤ 2 s</strong><strong>Availability ≥ 99.5%</strong></div>
+  <div class="route-ctl">
+    <button class="tbtn" id="trace" type="button" data-t="demo" aria-pressed="false">Trace CL-DEMO-07</button>
+    <button class="tbtn" id="trace2" type="button" data-t="open" aria-pressed="false">Trace an open policy question</button>
+    <p class="trace-note" id="traceNote" aria-live="polite"></p>
+  </div>
+  <p class="cloud-slo"><span><b>Request tracing</b> A request ID ties each route to its outcome.</span><span><b>Targets, not results</b> <span class="num">p95 ≤ 2 s</span> · <span class="num">availability ≥ 99.5%</span></span></p>
  </div>
   <aside class="notes">
-    <p>The question arrives with the caller’s role. The access guard verifies the caller against the staff register before anything else.</p>
-    <p>The planner picks one intent. The scope check then decides whether this caller may see the records that intent needs, so a refusal happens before any read.</p>
-    <p>The intent selects one versioned handbook, here payout_rates@2.1.0. A handbook describes routing and which tools are allowed. It is not a separate LLM doing payout math.</p>
-    <p>Workers make tool calls: scoped, read-only SQLite for claim facts and BM25 over approved policy documents for clauses. Amounts are computed in code. Every citation must match text a worker was actually handed.</p>
-    <p>Dashed branch: only when no handbook can answer, an optional model may summarise approved BM25 excerpts. It never invents amounts and isn’t used for this example.</p><p><b>Reliability:</b> API and portal handlers record request ID, intent, handbook, outcome and round-trip latency without storing question text or customer IDs in telemetry. Staff can inspect the in-memory measurements. Targets are p95 at most 2 seconds, 99.5% availability, and 100% for contract checks, citation presence on answers and clean refusals. Targets are not measured results or an uptime claim.</p>
+    <p>Three stages, in order. <b>Stage 1, planner–worker,</b> sees every request. The caller check verifies the caller and role against the staff register first. The planner then selects one intent, and record scope is authorised for that intent before anything is read, so a refusal happens with nothing read.</p>
+    <p>The intent selects one versioned handbook, here payout_rates@2.1.0. The handbook defines the tools: which scoped reads, which clauses, which arithmetic. The deterministic worker uses only claims this caller may see and approved policy evidence, and amounts are computed in code. A resolved case goes straight to a cited response; the citation must match text a worker was actually handed.</p>
+    <p><b>Stage 2, policy RAG,</b> runs only for an unresolved, eligible policy question: an authorised open question no handbook covers, or a general cover question the coverage handbook can’t pin to a clause. Refusals and every other clarification go straight back. BM25 searches approved passages, filtered by the caller’s role and the dates in force. It is search, not a second LLM. If no passage supports an answer, Arya says it couldn’t verify, or asks the caller to narrow the question, and no model is called.</p>
+    <p><b>Stage 3 is optional.</b> If enabled, an answer model sees only the top retrieved passages and the question with identifiers removed. It summarises, must cite those passages, and the citations are checked again. If it’s off or unavailable, Arya quotes the cited excerpt that answers, or says it couldn’t verify.</p>
+    <p><b>Trace CL-DEMO-07:</b> it resolves in stage 1, so stages 2 and 3 never run. <b>Trace an open policy question</b> to show the fallback path; no handbook worker runs for it.</p>
+    <p><b>Reliability:</b> API and portal handlers record request ID, intent, handbook, outcome and round-trip latency without storing question text or customer IDs in telemetry. Staff can inspect the in-memory measurements. Targets are p95 at most 2 seconds, 99.5% availability, and 100% for contract checks, citation presence on answers and clean refusals. Targets are not measured results or an uptime claim.</p>
   </aside>
 </section>
 
@@ -569,7 +642,7 @@ section.entering .arya-mark img{animation:aryaring .85s var(--ease) .07s both}
 </section>
 
 <!-- 5 · Demo vs scale -->
-<section id="s5" data-title="Demo vs scale" hidden>
+<section id="s5" class="dg" data-title="Demo vs scale" hidden>
  <div class="wrap">
   <div class="hrow"><div class="heading"><h2>Demo now. <span class="soft">Scale when measured.</span></h2></div></div>
   <div class="pair">
@@ -664,12 +737,12 @@ const pips=slides.map((s,j)=>{const b=document.createElement('button');b.type='b
 function go(j,fromHash){
   j=Math.max(0,Math.min(slides.length-1,j));if(j===cur)return;
   cur=j;slides.forEach((s,k)=>{s.hidden=k!==j;pips[k].setAttribute('aria-current',String(k===j));pips[k].classList.toggle('seen',k<j)});
-  body.classList.toggle('on1',j===0);body.style.setProperty('--sky-shift',((j-2)*29)+'px'); slides.forEach((s,k)=>s.classList.toggle('entering',k===j&&j!==0));if(j!==0){if(!v.paused)v.pause();body.classList.remove('idle')}
+  body.classList.toggle('on1',j===0);body.dataset.slide=slides[j].id;body.style.setProperty('--sky-shift',((j-2)*29)+'px'); slides.forEach((s,k)=>s.classList.toggle('entering',k===j&&j!==0));if(j!==0){if(!v.paused)v.pause();body.classList.remove('idle')}
   $('#prev').disabled=j===0;$('#next').disabled=j===slides.length-1;
   renderNotes();
   if(!fromHash&&location.hash!=='#'+(j+1))history.replaceState(null,'','#'+(j+1));
   slides[j].scrollTop=0;
-  requestAnimationFrame(()=>{$$('.dia',slides[j]).forEach(d=>wire(d,true));if(slides[j].id==='s4')showChat(chatK)});
+  requestAnimationFrame(()=>{$$('.dia',slides[j]).forEach(d=>wire(d,true));$$('.arch',slides[j]).forEach(d=>wireArch(d,true));if(slides[j].id==='s4')showChat(chatK)});
 }
 $('#prev').onclick=()=>go(cur-1);$('#next').onclick=()=>go(cur+1);
 
@@ -679,7 +752,7 @@ function renderNotes(){
   notesEl.hidden=!notesOn;$('#notesBtn').setAttribute('aria-pressed',String(notesOn));
   document.documentElement.style.setProperty('--notesH',notesOn&&cur!==0?notesEl.offsetHeight+'px':'0px');
   if(notesOn)body.classList.remove('idle');
-  requestAnimationFrame(()=>$$('.dia',slides[cur]).forEach(d=>wire(d)));
+  requestAnimationFrame(()=>{$$('.dia',slides[cur]).forEach(d=>wire(d));$$('.arch',slides[cur]).forEach(d=>wireArch(d))});
 }
 const toggleNotes=()=>{notesOn=!notesOn;renderNotes()};
 $('#notesBtn').onclick=toggleNotes;
@@ -701,6 +774,9 @@ kpAll.onclick=()=>{const open=!kps.every(k=>k.hasAttribute('data-open'));kps.for
 /* ---------- diagram wiring ---------- */
 const NS='http://www.w3.org/2000/svg';
 const clamp=(x,a,b)=>a>b?(a+b)/2:Math.max(a,Math.min(b,x));
+const markers=id=>'<defs>'+[['a','#6585a4'],['o','#547499'],['l','#244f9d']].map(([k,c])=>`<marker id="${id}-${k}" viewBox="0 0 10 10" refX="8.4" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M2.6 1.6L8.4 5L2.6 8.4" fill="none" stroke="${c}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>`).join('')+'</defs>';
+/* polyline with softened corners */
+function poly(pts,r=9){let d=`M${pts[0][0]} ${pts[0][1]}`;for(let i=1;i<pts.length;i++){const[x,y]=pts[i];if(i===pts.length-1){d+=`L${x} ${y}`;break}const[px,py]=pts[i-1],[nx,ny]=pts[i+1],l1=Math.hypot(x-px,y-py)||1,l2=Math.hypot(nx-x,ny-y)||1,k=Math.min(r,l1/2,l2/2);d+=`L${x-(x-px)/l1*k} ${y-(y-py)/l1*k}Q${x} ${y} ${x+(nx-x)/l2*k} ${y+(ny-y)/l2*k}`}return d}
 function vPath(x1,y1,x2,y2){if(Math.abs(x1-x2)<1)return`M${x1} ${y1}V${y2}`;const ym=(y1+y2)/2,sx=Math.sign(x2-x1),sy=Math.sign(y2-y1),r=Math.min(8,Math.abs(x2-x1)/2,Math.abs(ym-y1));return`M${x1} ${y1}V${ym-sy*r}Q${x1} ${ym} ${x1+sx*r} ${ym}H${x2-sx*r}Q${x2} ${ym} ${x2} ${ym+sy*r}V${y2}`}
 function hPath(x1,y1,x2,y2){if(Math.abs(y1-y2)<1)return`M${x1} ${y1}H${x2}`;const xm=(x1+x2)/2,sx=Math.sign(x2-x1),sy=Math.sign(y2-y1),r=Math.min(8,Math.abs(y2-y1)/2,Math.abs(xm-x1));return`M${x1} ${y1}H${xm-sx*r}Q${xm} ${y1} ${xm} ${y1+sy*r}V${y2-sy*r}Q${xm} ${y2} ${xm+sx*r} ${y2}H${x2}`}
 function edge(A,B){
@@ -719,7 +795,7 @@ function wire(root,animate){
   const box=n=>{const r=n.getBoundingClientRect();return{l:r.left-R.left,t:r.top-R.top,r:r.right-R.left,b:r.bottom-R.top,cx:(r.left+r.right)/2-R.left,cy:(r.top+r.bottom)/2-R.top}};
   svg.setAttribute('viewBox',`0 0 ${R.width} ${R.height}`);
   const lit=new Set($$('path.lit',svg).map(p=>p.dataset.e));
-  svg.innerHTML=`<defs><marker id="${id}-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1.5L9 5L0 8.5z" fill="#6585a4"/></marker><marker id="${id}-o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1.5L9 5L0 8.5z" fill="#547499"/></marker><marker id="${id}-l" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1.5L9 5L0 8.5z" fill="#244f9d"/></marker></defs>`;
+  svg.innerHTML=markers(id);
   root.dataset.wires.split(';').forEach(sp=>{
     const opt=sp.includes('~'),[a,b]=sp.split(/[>~]/),A=$(`[data-n="${a}"]`,root),B=$(`[data-n="${b}"]`,root);if(!A||!B)return;
     const p=document.createElementNS(NS,'path');p.setAttribute('d',edge(box(A),box(B)));p.dataset.e=a+'>'+b;
@@ -729,14 +805,50 @@ function wire(root,animate){
     if(animate&&!RM.matches){p.style.setProperty('--len',Math.ceil(p.getTotalLength()+2));p.classList.add('draw');p.addEventListener('animationend',()=>p.classList.remove('draw'),{once:true})}
   });
 }
-const ro=new ResizeObserver(es=>es.forEach(e=>wire(e.target)));$$('.dia').forEach(d=>ro.observe(d));
+/* 3 · architecture route: stations on a rail; brackets mark a whole stage handing off to the next */
+function wireArch(root,animate){
+  if(!root||!root.offsetParent)return;
+  const svg=$('svg.wires',root),R=root.getBoundingClientRect(),id=root.id,V=getComputedStyle(root).getPropertyValue('--mode').trim()==='v';
+  const bx=el=>{const r=el.getBoundingClientRect();return{l:r.left-R.left,t:r.top-R.top,r:r.right-R.left,b:r.bottom-R.top,cx:(r.left+r.right)/2-R.left,cy:(r.top+r.bottom)/2-R.top}};
+  const G=n=>bx($(`[data-n="${n}"]`,root)),S=n=>bx($(`[data-n="${n}"]`,root).closest('.st')),o=5,E=[];
+  const add=(k,pts,brk)=>E.push({k,d:poly(pts),brk});
+  ['q>g','g>p','p>h','h>w','w>o1','f>r','r>x','m>o3'].forEach(e=>{const[a,b]=e.split('>'),A=G(a),B=G(b);add(e,V?[[A.cx,A.b+o],[B.cx,B.t-o]]:[[A.r+o,A.cy],[B.l-o,B.cy]])});
+  if(!V){
+    const P=S('p'),H=S('h'),W=S('w'),F=G('f'),y=Math.max(P.b,H.b,W.b)+8;
+    add('p>f',[[P.l,y-7],[P.l,y],[W.r-10,y],[W.r-10,y-7]],true);add('p>f',[[F.cx,y],[F.cx,F.t-o]]);
+    const Q=S('r'),M=G('m'),y2=Q.b+8;
+    add('r>m',[[Q.l,y2-7],[Q.l,y2],[Q.r-10,y2],[Q.r-10,y2-7]],true);add('r>m',[[M.cx,y2],[M.cx,M.t-o]]);
+  }else{
+    const P=G('p'),W=G('w'),F=G('f'),Q=G('r'),M=G('m'),xs=P.l-13;
+    add('p>f',[[P.l-o,P.cy],[xs,P.cy],[xs,W.cy],[W.l-o,W.cy]],true);add('p>f',[[xs,W.cy],[xs,F.cy],[F.l-o,F.cy]]);
+    add('r>m',[[Q.l-o,Q.cy],[xs,Q.cy],[xs,M.cy],[M.l-o,M.cy]]);
+  }
+  svg.setAttribute('viewBox',`0 0 ${R.width} ${R.height}`);svg.innerHTML=markers(id);
+  E.forEach(e=>{const p=document.createElementNS(NS,'path');p.setAttribute('d',e.d);p.dataset.e=e.k;if(e.brk)p.classList.add('brk');svg.append(p);
+    if(animate&&!RM.matches){p.style.setProperty('--len',Math.ceil(p.getTotalLength()+2));p.classList.add('draw');p.addEventListener('animationend',()=>p.classList.toggle('draw',false),{once:true})}});
+  lightArch(root);
+}
+function lightArch(root){
+  const on=n=>$(`[data-n="${n}"]`,root).closest('.st').classList.contains('lit');
+  $$('path[data-e]',root).forEach(p=>{const[a,b]=p.dataset.e.split('>'),l=on(a)&&on(b);p.classList.toggle('lit',l);if(!p.classList.contains('brk'))p.setAttribute('marker-end',`url(#${root.id}-${l?'l':'a'})`)});
+}
+const ro=new ResizeObserver(es=>es.forEach(e=>e.target.classList.contains('arch')?wireArch(e.target):wire(e.target)));$$('.dia,.arch').forEach(d=>ro.observe(d));
 
 /* ---------- 3 · trace ---------- */
-const route=$('#route'),ORDER=['q','g','p','z','h','w','s','b','a','m'];let traceT=[];
-function lightEdges(){$$('path[data-e]',route).forEach(p=>{const[a,b]=p.dataset.e.split('>');const on=!p.classList.contains('opt')&&$(`[data-n="${a}"]`,route).classList.contains('lit')&&$(`[data-n="${b}"]`,route).classList.contains('lit');p.classList.toggle('lit',on);p.setAttribute('marker-end',`url(#route-${on?'l':p.classList.contains('opt')?'o':'a'})`)})}
-$('#trace').onclick=()=>{traceT.forEach(clearTimeout);traceT=[];$$('.nd',route).forEach(n=>n.classList.remove('lit'));lightEdges();
-  ORDER.forEach((n,i)=>{const f=()=>{$(`[data-n="${n}"]`,route).classList.add('lit');lightEdges()};RM.matches?f():traceT.push(setTimeout(f,180+i*330))});
-  $('#trace').textContent='Replay trace'};
+const route=$('#route'),traceNote=$('#traceNote');let traceT=[];
+const TR={
+ demo:{order:['q','g','p','h','w','o1'],ex:{q:'customer',g:'verified',p:'payout · own claim',h:'payout_rates@2.1.0',w:'C4A rule → ₹6,800',o1:'₹6,800 · v4 C4A'},note:'CL-DEMO-07 resolves in stage 1, so stages 2 and 3 never run.'},
+ open:{order:['q','g','p','f','r','m','o3'],ex:{q:'customer',g:'verified',p:'intent: unknown',f:'customer · in force',r:'up to five passages',m:'only if enabled',o3:'cites a retrieved passage'},note:'No handbook covers it, so no worker runs. Stage 2 searches; stage 3 summarises only if enabled.'}
+};
+function runTrace(key){
+  const t=TR[key];traceT.forEach(clearTimeout);traceT=[];
+  route.classList.add('tracing');route.dataset.trace=key;traceNote.textContent='';
+  $$('.st',route).forEach(st=>{st.classList.toggle('lit',false);$('.ex',st).textContent=t.ex[$('.gl',st).dataset.n]||''});
+  $$('.stg',route).forEach(g=>g.classList.toggle('on',false));lightArch(route);
+  $$('.route-ctl [data-t]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.t===key)));
+  t.order.forEach((n,i)=>{const f=()=>{const st=$(`[data-n="${n}"]`,route).closest('.st');st.classList.add('lit');$(`.stg[data-s="${st.dataset.s}"]`,route).classList.add('on');lightArch(route);if(i===t.order.length-1)traceNote.textContent=t.note};RM.matches?f():traceT.push(setTimeout(f,160+i*300))});
+}
+$$('.route-ctl [data-t]').forEach(b=>b.onclick=()=>runTrace(b.dataset.t));
 
 /* ---------- 4 · chat ---------- */
 const X=[
